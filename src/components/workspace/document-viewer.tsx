@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   FileText,
+  HardDrive,
   Maximize2,
   Minimize2,
   Search,
@@ -14,7 +15,12 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { MarkdownRenderer } from '@/components/workspace/markdown-renderer';
-import { downloadResearchReportPdf } from '@/lib/documents/pdf';
+import { useSessionApiKeys } from '@/components/providers/api-key-provider';
+import { useToast } from '@/components/ui/toast';
+import {
+  downloadResearchReportPdf,
+  generateResearchReportPdf,
+} from '@/lib/documents/pdf';
 import type { DocumentRecord } from '@/types/domain';
 
 interface DocumentViewerProps {
@@ -23,9 +29,56 @@ interface DocumentViewerProps {
 }
 
 export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
+  const { driveAccessToken } = useSessionApiKeys();
+  const { toast } = useToast();
   const [fullscreen, setFullscreen] = React.useState(false);
   const [searchTerm, setSearchTerm] = React.useState('');
   const [activeTab, setActiveTab] = React.useState<'report' | 'sources'>('report');
+  const [savingDrive, setSavingDrive] = React.useState(false);
+
+  const handleSaveToDrive = async () => {
+    if (!driveAccessToken) {
+      toast({
+        title: 'Google Drive not connected',
+        description: 'Open Settings → Connected Services → Google Drive to connect.',
+        variant: 'info',
+      });
+      return;
+    }
+    setSavingDrive(true);
+    try {
+      const pdfBlob = generateResearchReportPdf(document.report);
+      const metadata = {
+        name: `${document.title.slice(0, 64)}.pdf`,
+        mimeType: 'application/pdf',
+      };
+      const form = new FormData();
+      form.append(
+        'metadata',
+        new Blob([JSON.stringify(metadata)], { type: 'application/json' })
+      );
+      form.append('file', pdfBlob);
+
+      const res = await fetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${driveAccessToken}` },
+          body: form,
+        }
+      );
+      if (!res.ok) throw new Error(`Drive upload failed (HTTP ${res.status})`);
+      toast({ title: 'Saved PDF to Google Drive', variant: 'success' });
+    } catch (err) {
+      toast({
+        title: 'Drive upload failed',
+        description: err instanceof Error ? err.message : undefined,
+        variant: 'error',
+      });
+    } finally {
+      setSavingDrive(false);
+    }
+  };
 
   const headings = React.useMemo(() => {
     return document.markdownContent
@@ -75,6 +128,18 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
           >
             <Download className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Download PDF</span>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={savingDrive}
+            onClick={handleSaveToDrive}
+            title="Save PDF to Google Drive"
+          >
+            <HardDrive className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">
+              {savingDrive ? 'Saving…' : 'Save to Drive'}
+            </span>
           </Button>
           <Button
             variant="ghost"

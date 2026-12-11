@@ -689,18 +689,29 @@ export function ChatWorkspace() {
             )}
           </div>
 
-          {view === 'chat' && activeChat && (
+          <div className="flex items-center gap-1.5">
+            {view === 'chat' && activeChat && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setRightPanelMode((m) => (m === 'settings' ? 'none' : 'settings'))
+                }
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                <span className="hidden sm:inline">Chat Settings</span>
+              </Button>
+            )}
             <Button
               variant="ghost"
-              size="sm"
-              onClick={() =>
-                setRightPanelMode((m) => (m === 'settings' ? 'none' : 'settings'))
-              }
+              size="icon"
+              className="md:hidden"
+              onClick={() => setView('settings')}
+              aria-label="Open Workspace Settings"
             >
-              <SlidersHorizontal className="h-4 w-4" />
-              <span className="hidden sm:inline">Chat Settings</span>
+              <Settings className="h-4 w-4" />
             </Button>
-          )}
+          </div>
         </header>
 
         {/* Body */}

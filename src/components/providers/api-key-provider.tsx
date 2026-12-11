@@ -15,6 +15,11 @@ interface ApiKeyContextValue {
   clearKey: (provider: Exclude<ProviderId, 'builtin'>) => void;
   clearAllKeys: () => void;
   activeProviders: Array<Exclude<ProviderId, 'builtin'>>;
+  /**
+   * Session-only Google Drive OAuth access token (granted via explicit consent).
+   */
+  driveAccessToken: string | null;
+  setDriveAccessToken: (token: string | null) => void;
 }
 
 const ApiKeyContext = React.createContext<ApiKeyContextValue | null>(null);
@@ -28,6 +33,7 @@ export function useSessionApiKeys() {
 export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
   // Strictly in-memory React state: cleared on page reload or session end.
   const [keys, setKeys] = React.useState<SessionKeyMap>({});
+  const [driveAccessToken, setDriveAccessToken] = React.useState<string | null>(null);
 
   const hasKey = React.useCallback(
     (provider: Exclude<ProviderId, 'builtin'>) => Boolean(keys[provider]?.trim()),
@@ -64,6 +70,7 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
 
   const clearAllKeys = React.useCallback(() => {
     setKeys({});
+    setDriveAccessToken(null);
   }, []);
 
   const activeProviders = React.useMemo(
@@ -76,7 +83,16 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ApiKeyContext.Provider
-      value={{ hasKey, getKey, setKey, clearKey, clearAllKeys, activeProviders }}
+      value={{
+        hasKey,
+        getKey,
+        setKey,
+        clearKey,
+        clearAllKeys,
+        activeProviders,
+        driveAccessToken,
+        setDriveAccessToken,
+      }}
     >
       {children}
     </ApiKeyContext.Provider>

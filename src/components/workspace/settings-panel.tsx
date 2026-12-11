@@ -5,11 +5,13 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  HardDrive,
   KeyRound,
   Loader2,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { GoogleAuthProvider, reauthenticateWithPopup } from 'firebase/auth';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useTheme } from '@/components/providers/theme-provider';
 import { useSessionApiKeys } from '@/components/providers/api-key-provider';
@@ -34,10 +36,19 @@ const PROVIDERS: Array<{
 ];
 
 export function SettingsPanel() {
-  const { profile, updateProfile, getIdToken, signOut } = useAuth();
+  const { user, profile, updateProfile, getIdToken, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { hasKey, setKey, clearKey, clearAllKeys, getKey } = useSessionApiKeys();
+  const {
+    hasKey,
+    setKey,
+    clearKey,
+    clearAllKeys,
+    getKey,
+    driveAccessToken,
+    setDriveAccessToken,
+  } = useSessionApiKeys();
   const { toast } = useToast();
+  const [connectingDrive, setConnectingDrive] = React.useState(false);
 
   const [displayName, setDisplayName] = React.useState(profile?.displayName || '');
   const [preferredProvider, setPreferredProvider] = React.useState<ProviderId>(
@@ -328,6 +339,80 @@ export function SettingsPanel() {
               }}
             >
               <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      </Card>
+
+      {/* Connected Services — Explicit-Consent Google Drive */}
+      <Card className="space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HardDrive className="h-4 w-4 text-indigo-400" />
+            <div>
+              <h3 className="text-sm font-semibold">Connected Services → Google Drive</h3>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Optional explicit-consent Drive export using minimal{' '}
+                <code>drive.file</code> scope (session-only token).
+              </p>
+            </div>
+          </div>
+          <Badge variant={driveAccessToken ? 'success' : 'default'}>
+            {driveAccessToken ? 'Connected' : 'Not Connected'}
+          </Badge>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {!driveAccessToken ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={connectingDrive || !user}
+              onClick={async () => {
+                if (!user) return;
+                setConnectingDrive(true);
+                try {
+                  const provider = new GoogleAuthProvider();
+                  provider.addScope('https://www.googleapis.com/auth/drive.file');
+                  provider.setCustomParameters({ prompt: 'consent' });
+                  const cred = await reauthenticateWithPopup(user, provider);
+                  const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+                  if (oauthCred?.accessToken) {
+                    setDriveAccessToken(oauthCred.accessToken);
+                    toast({
+                      title: 'Google Drive connected for this session',
+                      variant: 'success',
+                    });
+                  } else {
+                    toast({
+                      title: 'Drive token not returned',
+                      description: 'Please allow Drive file access in the consent popup.',
+                      variant: 'error',
+                    });
+                  }
+                } catch (err) {
+                  toast({
+                    title: 'Google Drive connection failed',
+                    description: err instanceof Error ? err.message : undefined,
+                    variant: 'error',
+                  });
+                } finally {
+                  setConnectingDrive(false);
+                }
+              }}
+            >
+              {connectingDrive ? 'Connecting…' : 'Connect Google Drive'}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setDriveAccessToken(null);
+                toast({ title: 'Google Drive disconnected', variant: 'info' });
+              }}
+            >
+              Disconnect Drive
             </Button>
           )}
         </div>

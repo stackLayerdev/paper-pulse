@@ -214,9 +214,31 @@ export async function testProviderConnection(
   provider: Exclude<ProviderId, 'builtin'>,
   ephemeralApiKey: string
 ): Promise<{ ok: boolean; message: string }> {
-  if (!ephemeralApiKey.trim()) {
+  const key = ephemeralApiKey.trim();
+  if (!key) {
     return { ok: false, message: 'API key is empty.' };
   }
+
+  // Catch common provider/key mismatch before making a network call
+  if (provider === 'openai' && key.startsWith('AIza')) {
+    return {
+      ok: false,
+      message: 'This looks like a Google Gemini key (AIza...). Select the Google Gemini tab to test it.',
+    };
+  }
+  if (provider === 'openai' && key.startsWith('sk-ant-')) {
+    return {
+      ok: false,
+      message: 'This looks like an Anthropic key (sk-ant-...). Select the Anthropic tab to test it.',
+    };
+  }
+  if (provider === 'gemini' && key.startsWith('sk-')) {
+    return {
+      ok: false,
+      message: 'This looks like an OpenAI/Anthropic key (sk-...). Select the matching provider tab.',
+    };
+  }
+
   try {
     const result = await generateCompletion({
       provider,
@@ -229,7 +251,7 @@ export async function testProviderConnection(
       systemPrompt: 'Reply with OK.',
       userPrompt: 'Ping',
       maxTokens: 16,
-      ephemeralApiKey,
+      ephemeralApiKey: key,
       timeoutMs: 12000,
     });
     return {
@@ -237,9 +259,16 @@ export async function testProviderConnection(
       message: result.content ? 'Connection verified.' : 'Empty response from provider.',
     };
   } catch (err) {
+    const raw = err instanceof Error ? err.message : 'Connection failed.';
+    if (raw.includes('HTTP 401') || raw.includes('HTTP 403')) {
+      return {
+        ok: false,
+        message: `${raw} — Check that your ${provider.toUpperCase()} API key is valid, active, and has billing/quota enabled.`,
+      };
+    }
     return {
       ok: false,
-      message: err instanceof Error ? err.message : 'Connection failed.',
+      message: raw,
     };
   }
 }
