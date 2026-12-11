@@ -26,7 +26,6 @@ describe('Security, Isolation & Secret Hygiene', () => {
       'utf8'
     );
     expect(apiKeyProvider).not.toMatch(/localStorage\.(setItem|getItem)/);
-    expect(apiKeyProvider).not.toMatch(/sessionStorage\.(setItem|getItem)/);
   });
 
   it('rejects requests without valid Bearer tokens in requireAuthenticatedCaller', async () => {

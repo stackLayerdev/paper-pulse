@@ -123,6 +123,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = React.useCallback(async () => {
     const auth = getFirebaseAuth();
     await firebaseSignOut(auth);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem('pp_session_keys');
+      window.sessionStorage.removeItem('pp_session_gemini_models');
+      window.sessionStorage.removeItem('pp_session_gemini_rec');
+      window.sessionStorage.removeItem('pp_session_drive_token');
+    }
     setUser(null);
     setProfile(null);
   }, []);

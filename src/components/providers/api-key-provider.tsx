@@ -7,9 +7,15 @@ import type { ProviderId } from '@/types/domain';
 type ExternalProvider = Exclude<ProviderId, 'builtin'>;
 type SessionKeyMap = Partial<Record<ExternalProvider, string>>;
 
+const SS_KEYS = 'pp_session_keys';
+const SS_MODELS = 'pp_session_gemini_models';
+const SS_REC_MODEL = 'pp_session_gemini_rec';
+const SS_DRIVE = 'pp_session_drive_token';
+
 interface ApiKeyContextValue {
   /**
-   * Session-only in-memory keys. Never persisted to localStorage, Firestore, or server.
+   * Tab-scoped session-only keys (cleared when tab closes or on Sign Out).
+   * Never persisted to localStorage, Firestore, or server.
    */
   hasKey: (provider: ExternalProvider) => boolean;
   getKey: (provider: ExternalProvider) => string | undefined;
@@ -17,15 +23,9 @@ interface ApiKeyContextValue {
   clearKey: (provider: ExternalProvider) => void;
   clearAllKeys: () => void;
   activeProviders: ExternalProvider[];
-  /**
-   * Dynamically discovered Gemini models accessible to the active session key.
-   */
   geminiModels: ModelInfo[];
   recommendedGeminiModelId: string | null;
   setDiscoveredGeminiModels: (models: ModelInfo[], recommendedId: string | null) => void;
-  /**
-   * Session-only Google Drive OAuth access token (granted via explicit consent).
-   */
   driveAccessToken: string | null;
   setDriveAccessToken: (token: string | null) => void;
 }
@@ -39,13 +39,29 @@ export function useSessionApiKeys() {
 }
 
 export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
-  // Strictly in-memory React state: cleared on page reload or session end.
   const [keys, setKeys] = React.useState<SessionKeyMap>({});
   const [geminiModels, setGeminiModels] = React.useState<ModelInfo[]>([]);
   const [recommendedGeminiModelId, setRecommendedGeminiModelId] = React.useState<string | null>(
     null
   );
-  const [driveAccessToken, setDriveAccessToken] = React.useState<string | null>(null);
+  const [driveAccessToken, setDriveAccessTokenState] = React.useState<string | null>(null);
+
+  // Hydrate from tab-scoped sessionStorage on mount (survives page refresh in same tab only)
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const rawKeys = window.sessionStorage.getItem(SS_KEYS);
+      if (rawKeys) setKeys(JSON.parse(rawKeys) as SessionKeyMap);
+      const rawModels = window.sessionStorage.getItem(SS_MODELS);
+      if (rawModels) setGeminiModels(JSON.parse(rawModels) as ModelInfo[]);
+      const rawRec = window.sessionStorage.getItem(SS_REC_MODEL);
+      if (rawRec) setRecommendedGeminiModelId(rawRec);
+      const rawDrive = window.sessionStorage.getItem(SS_DRIVE);
+      if (rawDrive) setDriveAccessTokenState(rawDrive);
+    } catch {
+      // Ignore malformed sessionStorage
+    }
+  }, []);
 
   const hasKey = React.useCallback(
     (provider: ExternalProvider) => Boolean(keys[provider]?.trim()),
@@ -61,12 +77,16 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
     (provider: ExternalProvider, value: string) => {
       const trimmed = value.trim();
       setKeys((prev) => {
+        const next = { ...prev };
         if (!trimmed) {
-          const next = { ...prev };
           delete next[provider];
-          return next;
+        } else {
+          next[provider] = trimmed;
         }
-        return { ...prev, [provider]: trimmed };
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.setItem(SS_KEYS, JSON.stringify(next));
+        }
+        return next;
       });
     },
     []
@@ -76,11 +96,26 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
     setKeys((prev) => {
       const next = { ...prev };
       delete next[provider];
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.setItem(SS_KEYS, JSON.stringify(next));
+      }
       return next;
     });
     if (provider === 'gemini') {
       setGeminiModels([]);
       setRecommendedGeminiModelId(null);
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem(SS_MODELS);
+        window.sessionStorage.removeItem(SS_REC_MODEL);
+      }
+    }
+  }, []);
+
+  const setDriveAccessToken = React.useCallback((token: string | null) => {
+    setDriveAccessTokenState(token);
+    if (typeof window !== 'undefined') {
+      if (token) window.sessionStorage.setItem(SS_DRIVE, token);
+      else window.sessionStorage.removeItem(SS_DRIVE);
     }
   }, []);
 
@@ -88,13 +123,24 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
     setKeys({});
     setGeminiModels([]);
     setRecommendedGeminiModelId(null);
-    setDriveAccessToken(null);
+    setDriveAccessTokenState(null);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(SS_KEYS);
+      window.sessionStorage.removeItem(SS_MODELS);
+      window.sessionStorage.removeItem(SS_REC_MODEL);
+      window.sessionStorage.removeItem(SS_DRIVE);
+    }
   }, []);
 
   const setDiscoveredGeminiModels = React.useCallback(
     (models: ModelInfo[], recommendedId: string | null) => {
       setGeminiModels(models);
       setRecommendedGeminiModelId(recommendedId);
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.setItem(SS_MODELS, JSON.stringify(models));
+        if (recommendedId) window.sessionStorage.setItem(SS_REC_MODEL, recommendedId);
+        else window.sessionStorage.removeItem(SS_REC_MODEL);
+      }
     },
     []
   );

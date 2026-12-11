@@ -73,7 +73,7 @@ type WorkspaceView = 'chat' | 'agents' | 'documents' | 'automations' | 'settings
 
 export function ChatWorkspace() {
   const { user, profile, signOut, getIdToken } = useAuth();
-  const { getKey, driveAccessToken } = useSessionApiKeys();
+  const { getKey, hasKey, driveAccessToken } = useSessionApiKeys();
   const { toast } = useToast();
   const [driveFiles, setDriveFiles] = React.useState<
     Array<{ id: string; name: string; mimeType: string; webViewLink?: string }>
@@ -752,6 +752,26 @@ export function ChatWorkspace() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setView('settings')}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              title="Configure Gemini & Google Drive in Settings"
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  hasKey('gemini') ? 'bg-emerald-400' : 'bg-zinc-500'
+                }`}
+              />
+              Gemini
+              <span className="text-[var(--border-strong)]">|</span>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  driveAccessToken ? 'bg-emerald-400' : 'bg-zinc-500'
+                }`}
+              />
+              Drive
+            </button>
             {view === 'chat' && activeChat && (
               <Button
                 variant="ghost"
