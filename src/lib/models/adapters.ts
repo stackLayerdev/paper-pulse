@@ -35,6 +35,23 @@ export interface CompletionResponse {
   content: string;
   provider: ProviderId;
   modelId: string;
+  usage?: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+    estimatedCostUsd: number;
+  };
+}
+
+function estimateGeminiCostUsd(
+  modelId: string,
+  inputTokens: number,
+  outputTokens: number
+): number {
+  const isPro = modelId.toLowerCase().includes('pro');
+  const inRate = isPro ? 1.25 / 1_000_000 : 0.15 / 1_000_000;
+  const outRate = isPro ? 5.0 / 1_000_000 : 0.6 / 1_000_000;
+  return Number((inputTokens * inRate + outputTokens * outRate).toFixed(6));
 }
 
 const EXCLUDED_MODEL_PATTERNS = [
@@ -231,16 +248,34 @@ export async function generateCompletion(
 
   const data = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    usageMetadata?: {
+      promptTokenCount?: number;
+      candidatesTokenCount?: number;
+      totalTokenCount?: number;
+    };
   };
   const text = (data.candidates?.[0]?.content?.parts || [])
     .map((p) => p.text)
     .filter(Boolean)
     .join('\n')
     .trim();
+  const inputTokens = data.usageMetadata?.promptTokenCount ?? 0;
+  const outputTokens = data.usageMetadata?.candidatesTokenCount ?? 0;
+  const totalTokens = data.usageMetadata?.totalTokenCount ?? inputTokens + outputTokens;
+
   return {
     content: text,
     provider: 'gemini',
     modelId: model,
+    usage:
+      totalTokens > 0
+        ? {
+            inputTokens,
+            outputTokens,
+            totalTokens,
+            estimatedCostUsd: estimateGeminiCostUsd(model, inputTokens, outputTokens),
+          }
+        : undefined,
   };
 }
 

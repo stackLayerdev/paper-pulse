@@ -6,6 +6,7 @@ import type {
   ProviderId,
   ResearchPaper,
   ResearchReport,
+  TokenUsageSummary,
 } from '@/types/domain';
 
 export interface AgentExecutionInput {
@@ -26,6 +27,7 @@ export interface AgentExecutionResult {
   markdownContent?: string;
   documentCardData?: Omit<DocumentCardData, 'documentId'>;
   sources?: ResearchPaper[];
+  usage?: TokenUsageSummary;
 }
 
 export async function executeAgent(
@@ -142,10 +144,11 @@ export async function executeAgent(
   const out = (await chatSkill.execute(
     { prompt, systemInstructions: agent.systemInstructions },
     ctx
-  )) as { reply: string };
+  )) as { reply: string; usage?: TokenUsageSummary };
 
   return {
     reply: out.reply,
     stages: [{ id: 'respond', label: 'Completed response', status: 'completed' }],
+    usage: out.usage,
   };
 }

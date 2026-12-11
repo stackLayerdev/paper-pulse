@@ -174,15 +174,17 @@ export async function saveUserDocument(params: {
 
   await setDoc(docRef, stripUndefined(record));
 
-  // Best-effort upload of PDF binary to private Firebase Storage path
-  try {
-    const storage = getFirebaseStorage();
-    const pdfBlob = generateResearchReportPdf(params.report);
-    await uploadBytes(ref(storage, storagePath), pdfBlob, {
-      contentType: 'application/pdf',
-    });
-  } catch {
-    // Storage bucket might not be provisioned yet; Firestore record & client PDF export still work
+  // Optional upload of PDF binary to private Firebase Storage when Storage bucket is enabled
+  if (process.env.NEXT_PUBLIC_ENABLE_FIREBASE_STORAGE === 'true') {
+    try {
+      const storage = getFirebaseStorage();
+      const pdfBlob = generateResearchReportPdf(params.report);
+      await uploadBytes(ref(storage, storagePath), pdfBlob, {
+        contentType: 'application/pdf',
+      });
+    } catch {
+      // Storage bucket not provisioned; Firestore record & client PDF export still work
+    }
   }
 
   return record;

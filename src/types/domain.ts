@@ -165,6 +165,15 @@ export interface ExecutionStage {
   detail?: string;
 }
 
+export interface TokenUsageSummary {
+  provider: ProviderId;
+  modelId: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+}
+
 export interface ChatMessage {
   id: string;
   chatId: string;
@@ -178,6 +187,7 @@ export interface ChatMessage {
   stages?: ExecutionStage[];
   documentCard?: DocumentCardData;
   sources?: ResearchPaper[];
+  usage?: TokenUsageSummary;
   errorMessage?: string;
   createdAt: number;
 }

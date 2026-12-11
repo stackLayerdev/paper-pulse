@@ -66,6 +66,7 @@ import type {
   ResearchPaper,
   ResearchReport,
   TaskRecord,
+  TokenUsageSummary,
 } from '@/types/domain';
 
 type WorkspaceView = 'chat' | 'agents' | 'documents' | 'automations' | 'settings';
@@ -435,6 +436,7 @@ export function ChatWorkspace() {
           report?: ResearchReport;
           markdownContent?: string;
           sources?: ResearchPaper[];
+          usage?: TokenUsageSummary;
           documentCardData?: Omit<NonNullable<ChatMessage['documentCard']>, 'documentId'>;
         };
         error?: { message: string };
@@ -463,6 +465,7 @@ export function ChatWorkspace() {
         status: 'completed',
         stages: json.data.stages,
         sources: json.data.sources,
+        usage: json.data.usage,
         documentCard:
           savedDoc && json.data.documentCardData
             ? { ...json.data.documentCardData, documentId: savedDoc.id }
@@ -990,10 +993,18 @@ export function ChatWorkspace() {
                           }`}
                         >
                           {msg.role === 'assistant' && (
-                            <div className="mb-2 flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-indigo-400">
-                                #{msg.agentHashtag || 'agent'}
-                              </span>
+                            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-semibold text-indigo-400">
+                                  #{msg.agentHashtag || 'agent'}
+                                </span>
+                                {msg.usage && (
+                                  <span className="rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--text-muted)]">
+                                    {msg.usage.totalTokens.toLocaleString()} tokens · ~$
+                                    {msg.usage.estimatedCostUsd.toFixed(4)}
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex items-center gap-1">
                                 {msg.status === 'completed' && (
                                   <button

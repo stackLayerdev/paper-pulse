@@ -146,6 +146,13 @@ export const SKILL_REGISTRY: Record<string, SkillDefinition<any, any>> = {
         reply:
           res.content ||
           'Gemini returned an empty response for this prompt. Please try again or switch models in Settings.',
+        usage: res.usage
+          ? {
+              provider: res.provider,
+              modelId: res.modelId,
+              ...res.usage,
+            }
+          : undefined,
       };
     },
   } as SkillDefinition<z.infer<typeof chatInputSchema>, z.infer<typeof chatOutputSchema>>,

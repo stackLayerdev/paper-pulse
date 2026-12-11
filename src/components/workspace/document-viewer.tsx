@@ -67,7 +67,14 @@ export function DocumentViewer({ document, onClose }: DocumentViewerProps) {
           body: form,
         }
       );
-      if (!res.ok) throw new Error(`Drive upload failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          error?: { message?: string };
+        } | null;
+        throw new Error(
+          errBody?.error?.message || `Drive upload failed (HTTP ${res.status})`
+        );
+      }
       toast({ title: 'Saved PDF to Google Drive', variant: 'success' });
     } catch (err) {
       toast({
