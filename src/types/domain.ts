@@ -11,7 +11,7 @@ export type AgentVisibility = 'system' | 'private' | 'shared';
 
 export type AgentType = 'research' | 'assistant' | 'document' | 'automation' | 'custom';
 
-export type ProviderId = 'openai' | 'anthropic' | 'gemini' | 'builtin';
+export type ProviderId = 'gemini' | 'builtin';
 
 export interface ModelConfig {
   provider: ProviderId;

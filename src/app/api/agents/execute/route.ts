@@ -16,7 +16,7 @@ const executeSchema = z.object({
   agentIdOrHashtag: z.string().min(1).max(64).optional(),
   prompt: z.string().min(1).max(8000),
   resultCount: z.number().int().min(1).max(15).default(8),
-  provider: z.enum(['builtin', 'openai', 'anthropic', 'gemini']).optional(),
+  provider: z.enum(['builtin', 'gemini']).optional(),
   modelId: z.string().max(120).optional(),
   /** Ephemeral per-request key; never logged or persisted */
   ephemeralApiKey: z.string().max(300).optional(),

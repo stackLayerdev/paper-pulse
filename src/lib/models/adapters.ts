@@ -4,53 +4,20 @@ export interface ModelInfo {
   provider: ProviderId;
   modelId: string;
   label: string;
+  description?: string;
+  recommended?: boolean;
   supportsStreaming: boolean;
   contextWindow: number;
-  costTier: 'free' | 'low' | 'medium' | 'high';
 }
 
-export const SUPPORTED_MODELS: ModelInfo[] = [
-  {
-    provider: 'builtin',
-    modelId: 'paperpulse-research-synthesizer',
-    label: 'PaperPulse Academic Synthesizer (Built-in)',
-    supportsStreaming: true,
-    contextWindow: 32000,
-    costTier: 'free',
-  },
-  {
-    provider: 'openai',
-    modelId: 'gpt-4o-mini',
-    label: 'GPT-4o mini (OpenAI)',
-    supportsStreaming: true,
-    contextWindow: 128000,
-    costTier: 'low',
-  },
-  {
-    provider: 'openai',
-    modelId: 'gpt-4o',
-    label: 'GPT-4o (OpenAI)',
-    supportsStreaming: true,
-    contextWindow: 128000,
-    costTier: 'high',
-  },
-  {
-    provider: 'anthropic',
-    modelId: 'claude-3-5-sonnet-latest',
-    label: 'Claude 3.5 Sonnet (Anthropic)',
-    supportsStreaming: true,
-    contextWindow: 200000,
-    costTier: 'medium',
-  },
-  {
-    provider: 'gemini',
-    modelId: 'gemini-2.0-flash',
-    label: 'Gemini 2.0 Flash (Google)',
-    supportsStreaming: true,
-    contextWindow: 1000000,
-    costTier: 'low',
-  },
-];
+export const BUILTIN_MODEL: ModelInfo = {
+  provider: 'builtin',
+  modelId: 'paperpulse-research-synthesizer',
+  label: 'PaperPulse Academic Synthesizer (Built-in)',
+  description: 'Deterministic grounded synthesis from verified academic indexes',
+  supportsStreaming: true,
+  contextWindow: 32000,
+};
 
 export interface CompletionRequest {
   provider: ProviderId;
@@ -68,114 +35,112 @@ export interface CompletionResponse {
   content: string;
   provider: ProviderId;
   modelId: string;
-  usage?: {
-    inputTokens?: number;
-    outputTokens?: number;
-  };
 }
 
-function resolveApiKey(provider: ProviderId, ephemeralKey?: string): string | undefined {
+function scoreGeminiModel(modelId: string): number {
+  const id = modelId.toLowerCase();
+  if (id.includes('embedding') || id.includes('aqa') || id.includes('imagen')) return -100;
+  let score = 0;
+  if (id.includes('2.5')) score += 50;
+  else if (id.includes('2.0')) score += 40;
+  else if (id.includes('1.5')) score += 30;
+  if (id.includes('pro')) score += 15;
+  if (id.includes('flash')) score += 12;
+  if (id.includes('lite')) score -= 5;
+  if (id.includes('exp') || id.includes('preview')) score -= 3;
+  return score;
+}
+
+/**
+ * Fetches models accessible to the user's Gemini API key and recommends the best one.
+ */
+export async function fetchGeminiModels(apiKey: string): Promise<{
+  models: ModelInfo[];
+  recommendedModelId: string;
+}> {
+  const key = apiKey.trim();
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
+    { signal: AbortSignal.timeout(12000) }
+  );
+
+  if (!res.ok) {
+    throw new Error(`Gemini model discovery returned HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    models?: Array<{
+      name: string;
+      displayName?: string;
+      description?: string;
+      inputTokenLimit?: number;
+      supportedGenerationMethods?: string[];
+    }>;
+  };
+
+  const candidates = (data.models || [])
+    .filter(
+      (m) =>
+        m.supportedGenerationMethods?.includes('generateContent') &&
+        !m.name.toLowerCase().includes('embedding')
+    )
+    .map((m) => {
+      const modelId = m.name.replace(/^models\//, '');
+      return {
+        provider: 'gemini' as const,
+        modelId,
+        label: m.displayName || modelId,
+        description: m.description,
+        supportsStreaming: true,
+        contextWindow: m.inputTokenLimit ?? 128000,
+        _score: scoreGeminiModel(modelId),
+      };
+    })
+    .sort((a, b) => b._score - a._score);
+
+  if (candidates.length === 0) {
+    throw new Error('No generateContent-capable Gemini models found for this API key.');
+  }
+
+  const recommendedModelId = candidates[0]!.modelId;
+  const models: ModelInfo[] = candidates.map(({ _score: _, ...m }, idx) => ({
+    ...m,
+    recommended: idx === 0,
+  }));
+
+  return { models, recommendedModelId };
+}
+
+function resolveGeminiKey(ephemeralKey?: string): string | undefined {
   if (ephemeralKey?.trim()) return ephemeralKey.trim();
-  if (provider === 'openai') return process.env.OPENAI_API_KEY;
-  if (provider === 'anthropic') return process.env.ANTHROPIC_API_KEY;
-  if (provider === 'gemini') return process.env.GEMINI_API_KEY;
-  return undefined;
+  return process.env.GEMINI_API_KEY;
 }
 
 export async function generateCompletion(
   req: CompletionRequest
 ): Promise<CompletionResponse> {
   const timeoutMs = req.timeoutMs ?? 25000;
-  const apiKey = resolveApiKey(req.provider, req.ephemeralApiKey);
+  const apiKey = resolveGeminiKey(req.ephemeralApiKey);
 
   if (req.provider === 'builtin' || !apiKey) {
     return {
       content: '',
       provider: 'builtin',
-      modelId: 'paperpulse-research-synthesizer',
+      modelId: BUILTIN_MODEL.modelId,
     };
   }
 
-  if (req.provider === 'openai') {
-    const res = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: req.modelId || 'gpt-4o-mini',
-        temperature: req.temperature ?? 0.3,
-        max_tokens: req.maxTokens ?? 2200,
-        messages: [
-          { role: 'system', content: req.systemPrompt },
-          { role: 'user', content: req.userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!res.ok) {
-      throw new Error(`OpenAI provider returned HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    return {
-      content: data.choices?.[0]?.message?.content || '',
-      provider: 'openai',
-      modelId: req.modelId,
-      usage: {
-        inputTokens: data.usage?.prompt_tokens,
-        outputTokens: data.usage?.completion_tokens,
-      },
-    };
+  let model = req.modelId;
+  if (!model || model === BUILTIN_MODEL.modelId) {
+    const discovered = await fetchGeminiModels(apiKey);
+    model = discovered.recommendedModelId;
   }
 
-  if (req.provider === 'anthropic') {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: req.modelId || 'claude-3-5-sonnet-latest',
-        max_tokens: req.maxTokens ?? 2200,
-        temperature: req.temperature ?? 0.3,
-        system: req.systemPrompt,
-        messages: [{ role: 'user', content: req.userPrompt }],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Anthropic provider returned HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as {
-      content?: Array<{ type: string; text?: string }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-    const text = data.content?.find((c) => c.type === 'text')?.text || '';
-    return {
-      content: text,
-      provider: 'anthropic',
-      modelId: req.modelId,
-      usage: {
-        inputTokens: data.usage?.input_tokens,
-        outputTokens: data.usage?.output_tokens,
-      },
-    };
-  }
-
-  if (req.provider === 'gemini') {
-    const model = req.modelId || 'gemini-2.0-flash';
+  const callGemini = async (targetModel: string) => {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
+      targetModel
     )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
+    return fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -188,87 +153,68 @@ export async function generateCompletion(
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
+  };
 
-    if (!res.ok) {
-      throw new Error(`Gemini provider returned HTTP ${res.status}`);
-    }
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    return {
-      content: text,
-      provider: 'gemini',
-      modelId: model,
-    };
+  let res = await callGemini(model);
+  if (res.status === 404) {
+    // Auto-recover by discovering models accessible to this key
+    const discovered = await fetchGeminiModels(apiKey);
+    model = discovered.recommendedModelId;
+    res = await callGemini(model);
   }
 
+  if (!res.ok) {
+    throw new Error(`Gemini provider returned HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
   return {
-    content: '',
-    provider: 'builtin',
-    modelId: 'paperpulse-research-synthesizer',
+    content: text,
+    provider: 'gemini',
+    modelId: model,
   };
 }
 
-export async function testProviderConnection(
-  provider: Exclude<ProviderId, 'builtin'>,
+export async function testGeminiConnection(
   ephemeralApiKey: string
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{
+  ok: boolean;
+  message: string;
+  models?: ModelInfo[];
+  recommendedModelId?: string;
+}> {
   const key = ephemeralApiKey.trim();
   if (!key) {
-    return { ok: false, message: 'API key is empty.' };
-  }
-
-  // Catch common provider/key mismatch before making a network call
-  if (provider === 'openai' && key.startsWith('AIza')) {
-    return {
-      ok: false,
-      message: 'This looks like a Google Gemini key (AIza...). Select the Google Gemini tab to test it.',
-    };
-  }
-  if (provider === 'openai' && key.startsWith('sk-ant-')) {
-    return {
-      ok: false,
-      message: 'This looks like an Anthropic key (sk-ant-...). Select the Anthropic tab to test it.',
-    };
-  }
-  if (provider === 'gemini' && key.startsWith('sk-')) {
-    return {
-      ok: false,
-      message: 'This looks like an OpenAI/Anthropic key (sk-...). Select the matching provider tab.',
-    };
+    return { ok: false, message: 'Gemini API key is empty.' };
   }
 
   try {
-    const result = await generateCompletion({
-      provider,
-      modelId:
-        provider === 'openai'
-          ? 'gpt-4o-mini'
-          : provider === 'anthropic'
-            ? 'claude-3-5-sonnet-latest'
-            : 'gemini-2.0-flash',
+    const { models, recommendedModelId } = await fetchGeminiModels(key);
+    const ping = await generateCompletion({
+      provider: 'gemini',
+      modelId: recommendedModelId,
       systemPrompt: 'Reply with OK.',
       userPrompt: 'Ping',
       maxTokens: 16,
       ephemeralApiKey: key,
       timeoutMs: 12000,
     });
+
     return {
-      ok: Boolean(result.content),
-      message: result.content ? 'Connection verified.' : 'Empty response from provider.',
+      ok: Boolean(ping.content),
+      message: ping.content
+        ? `Connected! Found ${models.length} accessible models. Recommended: ${recommendedModelId}.`
+        : 'Empty response from Gemini.',
+      models,
+      recommendedModelId,
     };
   } catch (err) {
-    const raw = err instanceof Error ? err.message : 'Connection failed.';
-    if (raw.includes('HTTP 401') || raw.includes('HTTP 403')) {
-      return {
-        ok: false,
-        message: `${raw} — Check that your ${provider.toUpperCase()} API key is valid, active, and has billing/quota enabled.`,
-      };
-    }
     return {
       ok: false,
-      message: raw,
+      message: err instanceof Error ? err.message : 'Gemini connection failed.',
     };
   }
 }

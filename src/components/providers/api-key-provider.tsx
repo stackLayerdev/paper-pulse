@@ -1,20 +1,28 @@
 'use client';
 
 import * as React from 'react';
+import type { ModelInfo } from '@/lib/models/adapters';
 import type { ProviderId } from '@/types/domain';
 
-type SessionKeyMap = Partial<Record<Exclude<ProviderId, 'builtin'>, string>>;
+type ExternalProvider = Exclude<ProviderId, 'builtin'>;
+type SessionKeyMap = Partial<Record<ExternalProvider, string>>;
 
 interface ApiKeyContextValue {
   /**
    * Session-only in-memory keys. Never persisted to localStorage, Firestore, or server.
    */
-  hasKey: (provider: Exclude<ProviderId, 'builtin'>) => boolean;
-  getKey: (provider: Exclude<ProviderId, 'builtin'>) => string | undefined;
-  setKey: (provider: Exclude<ProviderId, 'builtin'>, value: string) => void;
-  clearKey: (provider: Exclude<ProviderId, 'builtin'>) => void;
+  hasKey: (provider: ExternalProvider) => boolean;
+  getKey: (provider: ExternalProvider) => string | undefined;
+  setKey: (provider: ExternalProvider, value: string) => void;
+  clearKey: (provider: ExternalProvider) => void;
   clearAllKeys: () => void;
-  activeProviders: Array<Exclude<ProviderId, 'builtin'>>;
+  activeProviders: ExternalProvider[];
+  /**
+   * Dynamically discovered Gemini models accessible to the active session key.
+   */
+  geminiModels: ModelInfo[];
+  recommendedGeminiModelId: string | null;
+  setDiscoveredGeminiModels: (models: ModelInfo[], recommendedId: string | null) => void;
   /**
    * Session-only Google Drive OAuth access token (granted via explicit consent).
    */
@@ -33,20 +41,24 @@ export function useSessionApiKeys() {
 export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
   // Strictly in-memory React state: cleared on page reload or session end.
   const [keys, setKeys] = React.useState<SessionKeyMap>({});
+  const [geminiModels, setGeminiModels] = React.useState<ModelInfo[]>([]);
+  const [recommendedGeminiModelId, setRecommendedGeminiModelId] = React.useState<string | null>(
+    null
+  );
   const [driveAccessToken, setDriveAccessToken] = React.useState<string | null>(null);
 
   const hasKey = React.useCallback(
-    (provider: Exclude<ProviderId, 'builtin'>) => Boolean(keys[provider]?.trim()),
+    (provider: ExternalProvider) => Boolean(keys[provider]?.trim()),
     [keys]
   );
 
   const getKey = React.useCallback(
-    (provider: Exclude<ProviderId, 'builtin'>) => keys[provider],
+    (provider: ExternalProvider) => keys[provider],
     [keys]
   );
 
   const setKey = React.useCallback(
-    (provider: Exclude<ProviderId, 'builtin'>, value: string) => {
+    (provider: ExternalProvider, value: string) => {
       const trimmed = value.trim();
       setKeys((prev) => {
         if (!trimmed) {
@@ -60,22 +72,36 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const clearKey = React.useCallback((provider: Exclude<ProviderId, 'builtin'>) => {
+  const clearKey = React.useCallback((provider: ExternalProvider) => {
     setKeys((prev) => {
       const next = { ...prev };
       delete next[provider];
       return next;
     });
+    if (provider === 'gemini') {
+      setGeminiModels([]);
+      setRecommendedGeminiModelId(null);
+    }
   }, []);
 
   const clearAllKeys = React.useCallback(() => {
     setKeys({});
+    setGeminiModels([]);
+    setRecommendedGeminiModelId(null);
     setDriveAccessToken(null);
   }, []);
 
+  const setDiscoveredGeminiModels = React.useCallback(
+    (models: ModelInfo[], recommendedId: string | null) => {
+      setGeminiModels(models);
+      setRecommendedGeminiModelId(recommendedId);
+    },
+    []
+  );
+
   const activeProviders = React.useMemo(
     () =>
-      (Object.keys(keys) as Array<Exclude<ProviderId, 'builtin'>>).filter((k) =>
+      (Object.keys(keys) as ExternalProvider[]).filter((k) =>
         Boolean(keys[k]?.trim())
       ),
     [keys]
@@ -90,6 +116,9 @@ export function ApiKeyProvider({ children }: { children: React.ReactNode }) {
         clearKey,
         clearAllKeys,
         activeProviders,
+        geminiModels,
+        recommendedGeminiModelId,
+        setDiscoveredGeminiModels,
         driveAccessToken,
         setDriveAccessToken,
       }}

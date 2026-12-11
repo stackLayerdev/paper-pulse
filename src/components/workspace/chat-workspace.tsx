@@ -123,7 +123,12 @@ export function ChatWorkspace() {
         setChats(userChats);
         setDocuments(userDocs);
         if (userChats.length > 0) {
-          setActiveChatId(userChats[0]!.id);
+          const urlChatId =
+            typeof window !== 'undefined'
+              ? new URLSearchParams(window.location.search).get('chat')
+              : null;
+          const matched = urlChatId ? userChats.find((c) => c.id === urlChatId) : null;
+          setActiveChatId(matched ? matched.id : userChats[0]!.id);
         }
       } catch (err) {
         toast({
@@ -140,8 +145,15 @@ export function ChatWorkspace() {
     };
   }, [user, toast]);
 
-  // Load messages when activeChatId changes
+  // Sync activeChatId to URL (?chat=<id>) and load messages
   React.useEffect(() => {
+    if (typeof window !== 'undefined' && activeChatId) {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('chat') !== activeChatId) {
+        url.searchParams.set('chat', activeChatId);
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
     if (!user || !activeChatId) {
       setMessages([]);
       return;
@@ -681,7 +693,15 @@ export function ChatWorkspace() {
                   {activeChat?.title || 'Select or start a chat'}
                 </h1>
                 {activeChat && (
-                  <Badge variant="accent">#{activeChat.agentHashtag}</Badge>
+                  <>
+                    <Badge variant="accent">#{activeChat.agentHashtag}</Badge>
+                    <span
+                      className="hidden sm:inline font-mono text-[10px] text-[var(--text-muted)]"
+                      title={`Unique Chat ID: ${activeChat.id}`}
+                    >
+                      {activeChat.id.slice(0, 8)}
+                    </span>
+                  </>
                 )}
               </div>
             ) : (

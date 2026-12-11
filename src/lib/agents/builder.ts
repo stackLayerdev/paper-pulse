@@ -17,7 +17,7 @@ export const agentDefinitionSchema = z.object({
   type: z.enum(['research', 'assistant', 'document', 'automation', 'custom']),
   systemInstructions: z.string().min(10).max(4000),
   model: z.object({
-    provider: z.enum(['openai', 'anthropic', 'gemini', 'builtin']),
+    provider: z.enum(['gemini', 'builtin']),
     modelId: z.string().min(1),
     temperature: z.number().min(0).max(2).optional(),
     maxTokens: z.number().int().min(100).max(16000).optional(),

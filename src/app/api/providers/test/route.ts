@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { apiError, apiSuccess, handleApiError } from '@/lib/api/http';
 import { checkRateLimit } from '@/lib/api/rate-limit';
-import { testProviderConnection } from '@/lib/models/adapters';
+import { testGeminiConnection } from '@/lib/models/adapters';
 
 const testSchema = z.object({
-  provider: z.enum(['openai', 'anthropic', 'gemini']),
+  provider: z.literal('gemini').default('gemini'),
   ephemeralApiKey: z.string().min(8).max(300),
 });
 
@@ -22,7 +22,7 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const parsed = testSchema.parse(body);
-    const result = await testProviderConnection(parsed.provider, parsed.ephemeralApiKey);
+    const result = await testGeminiConnection(parsed.ephemeralApiKey);
 
     return apiSuccess(result);
   } catch (err) {

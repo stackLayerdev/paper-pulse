@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { PublicNavbar } from '@/components/layout/public-navbar';
 import { PublicFooter } from '@/components/layout/public-footer';
+import { AutoAuthRedirect } from '@/components/providers/auto-auth-redirect';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
@@ -89,6 +90,7 @@ const FAQS = [
 export default function LandingPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-primary)]">
+      <AutoAuthRedirect />
       {/* Announcement Banner */}
       <div className="border-b border-indigo-500/20 bg-gradient-to-r from-indigo-950/80 via-[var(--bg-secondary)] to-violet-950/80 px-4 py-2 text-center text-xs text-indigo-200">
         <span>

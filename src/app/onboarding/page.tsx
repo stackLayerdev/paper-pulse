@@ -25,7 +25,7 @@ export default function OnboardingPage() {
   const [displayName, setDisplayName] = React.useState('');
   const [interests, setInterests] = React.useState<string[]>([]);
   const [preferredProvider, setPreferredProvider] = React.useState<
-    'builtin' | 'openai' | 'anthropic' | 'gemini'
+    'builtin' | 'gemini'
   >('builtin');
   const [saving, setSaving] = React.useState(false);
 
@@ -55,13 +55,9 @@ export default function OnboardingPage() {
         interests,
         preferredProvider,
         preferredModel:
-          preferredProvider === 'openai'
-            ? 'gpt-4o-mini'
-            : preferredProvider === 'anthropic'
-              ? 'claude-3-5-sonnet-latest'
-              : preferredProvider === 'gemini'
-                ? 'gemini-2.0-flash'
-                : 'paperpulse-research-synthesizer',
+          preferredProvider === 'gemini'
+            ? 'auto-recommended'
+            : 'paperpulse-research-synthesizer',
         onboardingCompleted: true,
       });
       router.replace('/dashboard');
@@ -148,15 +144,17 @@ export default function OnboardingPage() {
             <div className="grid gap-2.5 sm:grid-cols-2">
               {[
                 { id: 'builtin', name: 'Built-in Synthesizer', desc: 'Zero setup required' },
-                { id: 'openai', name: 'OpenAI (Session Key)', desc: 'GPT-4o / GPT-4o-mini' },
-                { id: 'anthropic', name: 'Anthropic (Session Key)', desc: 'Claude 3.5 Sonnet' },
-                { id: 'gemini', name: 'Google Gemini (Session Key)', desc: 'Gemini 2.0 Flash' },
+                {
+                  id: 'gemini',
+                  name: 'Google Gemini (Session Key)',
+                  desc: 'Auto-fetches & recommends best model for your key',
+                },
               ].map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() =>
-                    setPreferredProvider(opt.id as 'builtin' | 'openai' | 'anthropic' | 'gemini')
+                    setPreferredProvider(opt.id as 'builtin' | 'gemini')
                   }
                   className={`rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                     preferredProvider === opt.id
