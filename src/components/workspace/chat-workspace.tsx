@@ -72,8 +72,47 @@ type WorkspaceView = 'chat' | 'agents' | 'documents' | 'automations' | 'settings
 
 export function ChatWorkspace() {
   const { user, profile, signOut, getIdToken } = useAuth();
-  const { getKey } = useSessionApiKeys();
+  const { getKey, driveAccessToken } = useSessionApiKeys();
   const { toast } = useToast();
+  const [driveFiles, setDriveFiles] = React.useState<
+    Array<{ id: string; name: string; mimeType: string; webViewLink?: string }>
+  >([]);
+  const [loadingDriveFiles, setLoadingDriveFiles] = React.useState(false);
+
+  const handlePullDriveFiles = async () => {
+    if (!driveAccessToken) {
+      toast({
+        title: 'Connect Google Drive in Settings first',
+        variant: 'info',
+      });
+      setView('settings');
+      return;
+    }
+    setLoadingDriveFiles(true);
+    try {
+      const res = await fetch(
+        'https://www.googleapis.com/drive/v3/files?fields=files(id,name,mimeType,webViewLink)&pageSize=20',
+        { headers: { Authorization: `Bearer ${driveAccessToken}` } }
+      );
+      if (!res.ok) throw new Error(`Drive API returned HTTP ${res.status}`);
+      const json = (await res.json()) as {
+        files?: Array<{ id: string; name: string; mimeType: string; webViewLink?: string }>;
+      };
+      setDriveFiles(json.files || []);
+      toast({
+        title: `Loaded ${(json.files || []).length} Drive files`,
+        variant: 'success',
+      });
+    } catch (err) {
+      toast({
+        title: 'Failed to pull files from Google Drive',
+        description: err instanceof Error ? err.message : undefined,
+        variant: 'error',
+      });
+    } finally {
+      setLoadingDriveFiles(false);
+    }
+  };
 
   const agents = React.useMemo(() => listSystemAgents(), []);
 
@@ -782,12 +821,50 @@ export function ChatWorkspace() {
 
             {view === 'documents' && (
               <div className="mx-auto w-full max-w-4xl p-4 sm:p-6 space-y-5">
-                <div>
-                  <h2 className="text-xl font-bold">Document Library</h2>
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Private research reports generated in your conversations.
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xl font-bold">Document Library</h2>
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Private research reports generated in your conversations &amp; Google Drive files.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={loadingDriveFiles}
+                    onClick={handlePullDriveFiles}
+                  >
+                    {loadingDriveFiles ? 'Pulling…' : 'Pull from Google Drive'}
+                  </Button>
                 </div>
+
+                {driveFiles.length > 0 && (
+                  <Card className="p-4 space-y-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                      Google Drive Files ({driveFiles.length})
+                    </h3>
+                    <div className="space-y-1.5">
+                      {driveFiles.map((f) => (
+                        <div
+                          key={f.id}
+                          className="flex items-center justify-between rounded-lg bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                        >
+                          <span className="truncate font-medium">{f.name}</span>
+                          {f.webViewLink && (
+                            <a
+                              href={f.webViewLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-indigo-300 hover:underline shrink-0 ml-2"
+                            >
+                              Open in Drive
+                            </a>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                )}
                 {documents.length === 0 ? (
                   <Card className="py-12 text-center">
                     <FileText className="mx-auto h-8 w-8 text-[var(--text-muted)]" />

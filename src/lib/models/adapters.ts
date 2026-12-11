@@ -37,22 +37,44 @@ export interface CompletionResponse {
   modelId: string;
 }
 
+const EXCLUDED_MODEL_PATTERNS = [
+  'embedding',
+  'aqa',
+  'imagen',
+  'veo',
+  'tts',
+  'audio',
+  'robotics',
+  'computer-use',
+  'gemma',
+  'learnlm',
+  'nano-banana',
+  'deep-research',
+];
+
+function isTextGeminiModel(modelId: string): boolean {
+  const id = modelId.toLowerCase();
+  if (!id.startsWith('gemini-')) return false;
+  return !EXCLUDED_MODEL_PATTERNS.some((pat) => id.includes(pat));
+}
+
 function scoreGeminiModel(modelId: string): number {
   const id = modelId.toLowerCase();
-  if (id.includes('embedding') || id.includes('aqa') || id.includes('imagen')) return -100;
   let score = 0;
-  if (id.includes('2.5')) score += 50;
-  else if (id.includes('2.0')) score += 40;
+  if (id.includes('2.5')) score += 60;
+  else if (id.includes('2.0')) score += 45;
   else if (id.includes('1.5')) score += 30;
+  if (id.includes('flash')) score += 20;
   if (id.includes('pro')) score += 15;
-  if (id.includes('flash')) score += 12;
-  if (id.includes('lite')) score -= 5;
-  if (id.includes('exp') || id.includes('preview')) score -= 3;
+  if (id.includes('lite')) score -= 8;
+  // Prefer stable GA aliases over dated/exp/preview snapshots
+  if (id.includes('exp') || id.includes('preview') || id.includes('latest')) score -= 12;
+  if (/-\d{3}$/.test(id) || /-\d{4}$/.test(id)) score -= 5;
   return score;
 }
 
 /**
- * Fetches models accessible to the user's Gemini API key and recommends the best one.
+ * Fetches models accessible to the user's Gemini API key and ranks them.
  */
 export async function fetchGeminiModels(apiKey: string): Promise<{
   models: ModelInfo[];
@@ -79,11 +101,13 @@ export async function fetchGeminiModels(apiKey: string): Promise<{
   };
 
   const candidates = (data.models || [])
-    .filter(
-      (m) =>
+    .filter((m) => {
+      const modelId = m.name.replace(/^models\//, '');
+      return (
         m.supportedGenerationMethods?.includes('generateContent') &&
-        !m.name.toLowerCase().includes('embedding')
-    )
+        isTextGeminiModel(modelId)
+      );
+    })
     .map((m) => {
       const modelId = m.name.replace(/^models\//, '');
       return {
@@ -99,12 +123,17 @@ export async function fetchGeminiModels(apiKey: string): Promise<{
     .sort((a, b) => b._score - a._score);
 
   if (candidates.length === 0) {
-    throw new Error('No generateContent-capable Gemini models found for this API key.');
+    throw new Error('No generateContent-capable Gemini text models found for this API key.');
   }
 
   const recommendedModelId = candidates[0]!.modelId;
-  const models: ModelInfo[] = candidates.map(({ _score: _, ...m }, idx) => ({
-    ...m,
+  const models: ModelInfo[] = candidates.map((item, idx) => ({
+    provider: item.provider,
+    modelId: item.modelId,
+    label: item.label,
+    description: item.description,
+    supportsStreaming: item.supportsStreaming,
+    contextWindow: item.contextWindow,
     recommended: idx === 0,
   }));
 
@@ -114,6 +143,34 @@ export async function fetchGeminiModels(apiKey: string): Promise<{
 function resolveGeminiKey(ephemeralKey?: string): string | undefined {
   if (ephemeralKey?.trim()) return ephemeralKey.trim();
   return process.env.GEMINI_API_KEY;
+}
+
+async function callGeminiGenerateContent(params: {
+  apiKey: string;
+  modelId: string;
+  systemPrompt: string;
+  userPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs: number;
+}): Promise<Response> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    params.modelId
+  )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: params.systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
+      generationConfig: {
+        temperature: params.temperature ?? 0.3,
+        maxOutputTokens: params.maxTokens ?? 2200,
+      },
+    }),
+    signal: AbortSignal.timeout(params.timeoutMs),
+  });
 }
 
 export async function generateCompletion(
@@ -131,36 +188,41 @@ export async function generateCompletion(
   }
 
   let model = req.modelId;
-  if (!model || model === BUILTIN_MODEL.modelId) {
+  if (!model || model === BUILTIN_MODEL.modelId || model === 'auto-recommended') {
     const discovered = await fetchGeminiModels(apiKey);
     model = discovered.recommendedModelId;
   }
 
-  const callGemini = async (targetModel: string) => {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      targetModel
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    return fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: req.systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: req.userPrompt }] }],
-        generationConfig: {
-          temperature: req.temperature ?? 0.3,
-          maxOutputTokens: req.maxTokens ?? 2200,
-        },
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  };
+  let res = await callGeminiGenerateContent({
+    apiKey,
+    modelId: model,
+    systemPrompt: req.systemPrompt,
+    userPrompt: req.userPrompt,
+    temperature: req.temperature,
+    maxTokens: req.maxTokens,
+    timeoutMs,
+  });
 
-  let res = await callGemini(model);
   if (res.status === 404) {
-    // Auto-recover by discovering models accessible to this key
+    // Fallback across top accessible models for this key
     const discovered = await fetchGeminiModels(apiKey);
-    model = discovered.recommendedModelId;
-    res = await callGemini(model);
+    for (const candidate of discovered.models.slice(0, 5)) {
+      if (candidate.modelId === model) continue;
+      const retry = await callGeminiGenerateContent({
+        apiKey,
+        modelId: candidate.modelId,
+        systemPrompt: req.systemPrompt,
+        userPrompt: req.userPrompt,
+        temperature: req.temperature,
+        maxTokens: req.maxTokens,
+        timeoutMs,
+      });
+      if (retry.ok) {
+        res = retry;
+        model = candidate.modelId;
+        break;
+      }
+    }
   }
 
   if (!res.ok) {
@@ -192,24 +254,45 @@ export async function testGeminiConnection(
   }
 
   try {
-    const { models, recommendedModelId } = await fetchGeminiModels(key);
-    const ping = await generateCompletion({
-      provider: 'gemini',
-      modelId: recommendedModelId,
-      systemPrompt: 'Reply with OK.',
-      userPrompt: 'Ping',
-      maxTokens: 16,
-      ephemeralApiKey: key,
-      timeoutMs: 12000,
-    });
+    const { models } = await fetchGeminiModels(key);
+
+    // Probe top candidates until one responds cleanly on :generateContent
+    let verifiedModelId: string | null = null;
+    let lastStatus = 0;
+
+    for (const candidate of models.slice(0, 6)) {
+      const res = await callGeminiGenerateContent({
+        apiKey: key,
+        modelId: candidate.modelId,
+        systemPrompt: 'Reply with OK.',
+        userPrompt: 'Ping',
+        maxTokens: 16,
+        timeoutMs: 12000,
+      });
+      if (res.ok) {
+        verifiedModelId = candidate.modelId;
+        break;
+      }
+      lastStatus = res.status;
+    }
+
+    if (!verifiedModelId) {
+      return {
+        ok: false,
+        message: `Gemini models discovered (${models.length}), but generateContent returned HTTP ${lastStatus || 404}.`,
+      };
+    }
+
+    const updatedModels = models.map((m) => ({
+      ...m,
+      recommended: m.modelId === verifiedModelId,
+    }));
 
     return {
-      ok: Boolean(ping.content),
-      message: ping.content
-        ? `Connected! Found ${models.length} accessible models. Recommended: ${recommendedModelId}.`
-        : 'Empty response from Gemini.',
-      models,
-      recommendedModelId,
+      ok: true,
+      message: `Connected! Found ${updatedModels.length} models. Verified & recommended: ${verifiedModelId}.`,
+      models: updatedModels,
+      recommendedModelId: verifiedModelId,
     };
   } catch (err) {
     return {

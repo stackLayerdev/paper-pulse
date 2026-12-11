@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import {
-  CheckCircle2,
   Eye,
   EyeOff,
   HardDrive,
@@ -13,6 +12,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { GoogleAuthProvider, reauthenticateWithPopup } from 'firebase/auth';
+import {
+  getDriveIntegrationState,
+  saveDriveIntegrationState,
+} from '@/lib/firebase/workspace';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useTheme } from '@/components/providers/theme-provider';
 import { useSessionApiKeys } from '@/components/providers/api-key-provider';
@@ -54,6 +57,16 @@ export function SettingsPanel() {
   const [showKey, setShowKey] = React.useState(false);
   const [testingKey, setTestingKey] = React.useState(false);
   const [connectingDrive, setConnectingDrive] = React.useState(false);
+  const [drivePersisted, setDrivePersisted] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!user) return;
+    getDriveIntegrationState(user.uid)
+      .then((state) => {
+        if (state?.connected) setDrivePersisted(true);
+      })
+      .catch(() => {});
+  }, [user]);
 
   const handleSaveProfile = async () => {
     setSavingProfile(true);
@@ -368,8 +381,12 @@ export function SettingsPanel() {
               </p>
             </div>
           </div>
-          <Badge variant={driveAccessToken ? 'success' : 'default'}>
-            {driveAccessToken ? 'Connected' : 'Not Connected'}
+          <Badge variant={driveAccessToken ? 'success' : drivePersisted ? 'accent' : 'default'}>
+            {driveAccessToken
+              ? 'Connected (Active)'
+              : drivePersisted
+                ? 'Saved (Refresh Session)'
+                : 'Not Connected'}
           </Badge>
         </div>
 
@@ -390,8 +407,10 @@ export function SettingsPanel() {
                   const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
                   if (oauthCred?.accessToken) {
                     setDriveAccessToken(oauthCred.accessToken);
+                    await saveDriveIntegrationState(user.uid, true);
+                    setDrivePersisted(true);
                     toast({
-                      title: 'Google Drive connected for this session',
+                      title: 'Google Drive connected & saved',
                       variant: 'success',
                     });
                   } else {
@@ -412,14 +431,22 @@ export function SettingsPanel() {
                 }
               }}
             >
-              {connectingDrive ? 'Connecting…' : 'Connect Google Drive'}
+              {connectingDrive
+                ? 'Connecting…'
+                : drivePersisted
+                  ? 'Reconnect Drive Session'
+                  : 'Connect Google Drive'}
             </Button>
           ) : (
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => {
+              onClick={async () => {
                 setDriveAccessToken(null);
+                if (user) {
+                  await saveDriveIntegrationState(user.uid, false).catch(() => {});
+                }
+                setDrivePersisted(false);
                 toast({ title: 'Google Drive disconnected', variant: 'info' });
               }}
             >

@@ -199,3 +199,32 @@ export async function deleteUserDocument(
   const db = getFirebaseDb();
   await deleteDoc(doc(db, 'users', uid, 'documents', documentId));
 }
+
+export interface DriveIntegrationState {
+  connected: boolean;
+  scope: string;
+  connectedAt: number;
+  updatedAt: number;
+}
+
+export async function saveDriveIntegrationState(
+  uid: string,
+  connected: boolean
+): Promise<void> {
+  const db = getFirebaseDb();
+  const now = Date.now();
+  await setDoc(doc(db, 'users', uid, 'integrations', 'google_drive'), {
+    connected,
+    scope: 'https://www.googleapis.com/auth/drive.file',
+    connectedAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function getDriveIntegrationState(
+  uid: string
+): Promise<DriveIntegrationState | null> {
+  const db = getFirebaseDb();
+  const snap = await getDoc(doc(db, 'users', uid, 'integrations', 'google_drive'));
+  return snap.exists() ? (snap.data() as DriveIntegrationState) : null;
+}
