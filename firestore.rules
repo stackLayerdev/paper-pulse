@@ -1,0 +1,57 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    // Shared system agent templates (read-only for authenticated users; server-managed)
+    match /system_agents/{agentId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // Strictly user-isolated data tree
+    match /users/{uid} {
+      allow read, write: if isOwner(uid);
+
+      match /chats/{chatId} {
+        allow read, write: if isOwner(uid);
+
+        match /messages/{messageId} {
+          allow read, write: if isOwner(uid);
+        }
+      }
+
+      match /agents/{agentId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /documents/{documentId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /tasks/{taskId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /settings/{settingId} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /integrations/{integrationId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
