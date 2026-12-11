@@ -232,7 +232,11 @@ export async function generateCompletion(
   const data = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const text = (data.candidates?.[0]?.content?.parts || [])
+    .map((p) => p.text)
+    .filter(Boolean)
+    .join('\n')
+    .trim();
   return {
     content: text,
     provider: 'gemini',

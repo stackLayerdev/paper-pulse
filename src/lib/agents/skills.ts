@@ -126,7 +126,13 @@ export const SKILL_REGISTRY: Record<string, SkillDefinition<any, any>> = {
       const parsed = chatInputSchema.parse(input);
       if (ctx.provider === 'builtin') {
         return {
-          reply: `I received your message: "${parsed.prompt}". To run live LLM chat completions with OpenAI, Anthropic, or Gemini, add a session-only API key in Settings → AI Providers → API Keys, or mention #research to run a live academic literature search right now.`,
+          reply: `I received your message: "${parsed.prompt}". To run live AI chat completions with Google Gemini, add your session-only Gemini API key in Settings → AI Provider, or mention #research to run a live academic literature search right now.`,
+        };
+      }
+      if (!ctx.ephemeralApiKey?.trim()) {
+        return {
+          reply:
+            'Your Google Gemini session key is not active in this browser tab (session keys are cleared on page reload for privacy). Please open **Settings → AI Provider → Google Gemini API Key**, enter your key, and click **Activate & Fetch Models** — or use `#research <topic>` right now.',
         };
       }
       const res = await generateCompletion({
@@ -139,7 +145,7 @@ export const SKILL_REGISTRY: Record<string, SkillDefinition<any, any>> = {
       return {
         reply:
           res.content ||
-          'No completion text was returned by the selected provider. Please verify your session API key.',
+          'Gemini returned an empty response for this prompt. Please try again or switch models in Settings.',
       };
     },
   } as SkillDefinition<z.infer<typeof chatInputSchema>, z.infer<typeof chatOutputSchema>>,
