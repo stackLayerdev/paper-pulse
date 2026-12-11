@@ -49,7 +49,7 @@ async function ensureUserProfile(firebaseUser: User): Promise<UserProfile> {
     uid: firebaseUser.uid,
     email: firebaseUser.email || '',
     displayName: firebaseUser.displayName || 'Researcher',
-    photoURL: firebaseUser.photoURL || undefined,
+    ...(firebaseUser.photoURL ? { photoURL: firebaseUser.photoURL } : {}),
     role: 'user',
     onboardingCompleted: false,
     interests: [],

@@ -22,6 +22,22 @@ import type {
   TaskRecord,
 } from '@/types/domain';
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export async function listUserChats(uid: string): Promise<ChatRecord[]> {
   const db = getFirebaseDb();
   const q = query(
@@ -78,10 +94,10 @@ export async function updateUserChat(
   patch: Partial<ChatRecord>
 ): Promise<void> {
   const db = getFirebaseDb();
-  await updateDoc(doc(db, 'users', uid, 'chats', chatId), {
+  await updateDoc(doc(db, 'users', uid, 'chats', chatId), stripUndefined({
     ...patch,
     updatedAt: Date.now(),
-  });
+  }));
 }
 
 export async function deleteUserChat(uid: string, chatId: string): Promise<void> {
@@ -118,13 +134,13 @@ export async function saveChatMessage(
   const db = getFirebaseDb();
   await setDoc(
     doc(db, 'users', uid, 'chats', chatId, 'messages', message.id),
-    message
+    stripUndefined(message)
   );
 }
 
 export async function saveUserTask(uid: string, task: TaskRecord): Promise<void> {
   const db = getFirebaseDb();
-  await setDoc(doc(db, 'users', uid, 'tasks', task.id), task);
+  await setDoc(doc(db, 'users', uid, 'tasks', task.id), stripUndefined(task));
 }
 
 export async function saveUserDocument(params: {
@@ -156,7 +172,7 @@ export async function saveUserDocument(params: {
     updatedAt: now,
   };
 
-  await setDoc(docRef, record);
+  await setDoc(docRef, stripUndefined(record));
 
   // Best-effort upload of PDF binary to private Firebase Storage path
   try {
