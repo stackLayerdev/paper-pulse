@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { PublicNavbar } from '@/components/layout/public-navbar';
 import { PublicFooter } from '@/components/layout/public-footer';
+import { siteConfig } from '@/config/site';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
@@ -8,36 +9,46 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-primary)]">
+    <div className="flex min-h-screen flex-col bg-[var(--bg)]">
       <PublicNavbar />
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16 sm:px-6">
-        <h1 className="text-3xl font-bold tracking-tight">Privacy Policy</h1>
+        <h1 className="text-3xl font-semibold tracking-[-0.02em]">Privacy Policy</h1>
         <p className="mt-2 text-xs text-[var(--text-muted)]">Effective Date: December 2026</p>
 
-        <div className="prose-paper mt-8">
-          <h2>1. Information We Collect</h2>
+        <div className="prose-report mt-8">
+          <h2>1. What We Store</h2>
           <p>
-            When you sign in with Google via Firebase Authentication, we store your user ID,
-            display name, email address, and profile avatar URL in your private Firestore user
-            document solely to operate your workspace.
+            When you sign in with Google via Firebase Authentication, {siteConfig.name} stores your
+            user profile (email, display name, avatar URL, timezone), your non-secret workspace
+            settings (research topics, arXiv categories, digest schedule, theme preference), and your
+            generated runs, reports (artifacts), and chat conversation history under your private
+            Firestore user path (<code>users/{'{uid}'}/...</code>).
           </p>
-          <h2>2. Minimal OAuth Scopes</h2>
+
+          <h2>2. Encrypted Credentials (Gemini &amp; Google Drive)</h2>
           <p>
-            Google sign-in requests only basic identity scopes. PaperPulse does not request Google
-            Drive permissions during login. Any future Google Drive export feature will require
-            separate, explicit consent.
+            Your Gemini API key and your Google Drive OAuth refresh token are encrypted at rest on
+            the server using AES-256-GCM before being written to{' '}
+            <code>users/{'{uid}'}/secrets/...</code>. Firestore Security Rules block all direct
+            client reads and writes to <code>secrets/**</code>. Secrets are never returned to the
+            browser after saving and are never written to application logs.
           </p>
-          <h2>3. Third-Party AI API Keys</h2>
+
+          <h2>3. Google Drive Scope (Least Privilege)</h2>
           <p>
-            User-provided API keys for OpenAI, Anthropic, or Gemini are held exclusively in
-            browser memory for your active session. They are never saved to Firestore, Firebase
-            Storage, server environment variables, or server logs.
+            Google sign-in requests basic profile and email identity scopes only. Connecting Google
+            Drive is an optional, separate OAuth 2.0 flow requesting strictly the{' '}
+            <code>https://www.googleapis.com/auth/drive.file</code> scope, which grants access
+            only to files and folders created by {siteConfig.name} (such as the{' '}
+            <em>PaperPilot Reports</em> folder).
           </p>
-          <h2>4. Data Isolation &amp; Deletion</h2>
+
+          <h2>4. Data Export &amp; Complete Deletion</h2>
           <p>
-            Your chats, messages, research tasks, and generated documents are isolated to your
-            authenticated UID. You can delete individual chats or documents at any time from your
-            dashboard or Settings.
+            You can export all of your stored profile, settings, agents, runs, artifacts, and
+            conversations as JSON at any time from <strong>Settings → Account &amp; Data</strong>,
+            or permanently delete your entire account and all stored data (including revoking Google
+            Drive tokens and purging encrypted secrets).
           </p>
         </div>
       </main>
