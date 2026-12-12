@@ -10,42 +10,42 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == uid;
     }
 
-    // Shared system agent templates (read-only for authenticated users; server-managed)
-    match /system_agents/{agentId} {
-      allow read: if isAuthenticated();
-      allow write: if false;
-    }
-
     // Strictly user-isolated data tree
     match /users/{uid} {
       allow read, write: if isOwner(uid);
 
-      match /chats/{chatId} {
-        allow read, write: if isOwner(uid);
-
-        match /messages/{messageId} {
-          allow read, write: if isOwner(uid);
-        }
+      // Server-only encrypted secrets (Gemini API key, Google Drive refresh token)
+      // Clients can NEVER read or write secrets directly.
+      match /secrets/{secretId} {
+        allow read, write: if false;
       }
 
       match /agents/{agentId} {
         allow read, write: if isOwner(uid);
       }
 
-      match /documents/{documentId} {
+      match /runs/{runId} {
+        allow read, write: if isOwner(uid);
+
+        match /events/{eventId} {
+          allow read, write: if isOwner(uid);
+        }
+
+        match /papers/{paperId} {
+          allow read, write: if isOwner(uid);
+        }
+      }
+
+      match /artifacts/{artifactId} {
         allow read, write: if isOwner(uid);
       }
 
-      match /tasks/{taskId} {
+      match /conversations/{convId} {
         allow read, write: if isOwner(uid);
-      }
 
-      match /settings/{settingId} {
-        allow read, write: if isOwner(uid);
-      }
-
-      match /integrations/{integrationId} {
-        allow read, write: if isOwner(uid);
+        match /messages/{messageId} {
+          allow read, write: if isOwner(uid);
+        }
       }
     }
 
