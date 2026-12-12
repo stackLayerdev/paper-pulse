@@ -1,0 +1,17 @@
+# Optional 15-minute scheduler for Vercel Hobby plans (where Vercel Cron is limited to once/day).
+# Uncomment `on.schedule` and configure CRON_SECRET + SITE_URL in GitHub Actions Secrets.
+name: Scheduled Digest Dispatch
+
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '*/15 * * * *'
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger PaperPilot Cron Dispatch
+        run: |
+          curl -fsS -X POST "${{ secrets.SITE_URL }}/api/cron/dispatch" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"

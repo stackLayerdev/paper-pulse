@@ -1,35 +1,37 @@
-# PaperPulse
+# PaperPilot
 
-**One Workspace. Multiple AI Agents. Unlimited Possibilities.**
+AI Research Agent that collects newly published arXiv & Hugging Face papers daily, extracts keywords, ranks by topic relevance and trend, deeply reads the top N papers, and produces one structured report artifact with canonical original links and one-click Google Drive export.
 
-PaperPulse is a multi-agent AI research and productivity workspace built with Next.js App Router, TypeScript, Tailwind CSS, Firebase Authentication, Cloud Firestore, and Firebase Storage.
+## Architecture
 
-## Features (Version 1.0)
+- **Framework:** Next.js App Router (TypeScript strict), Tailwind CSS v4, Radix/shadcn-style primitives
+- **Auth & Database:** Firebase Auth (Google) + Firestore (`users/{uid}/**` with server-only `secrets/**`)
+- **AI:** `@google/genai` using each user's encrypted Gemini API key (AES-256-GCM)
+- **Drive Export:** Server-side OAuth 2.0 + PKCE (`drive.file` scope) with encrypted offline refresh tokens
+- **Agents:** Data-driven `AgentProfile` schemas executed by a single generic runtime + Zod tool registry
 
-- **Public SaaS Website**: Landing page, Privacy Policy, Terms of Service, Security Architecture, and REST API documentation (`/api-docs`).
-- **Google Authentication & Onboarding**: Firebase Auth with minimal identity scopes and onboarding persistence.
-- **Chat-First Dashboard**: Multi-conversation workspace with pinning, search, rename, delete, Markdown rendering, and stop/retry controls.
-- **Hashtag Agent Activation**: Type `#research` or `#assistant` in chat or launch from the Agent Directory.
-- **Unified Agent Architecture**: All agents—including the Research Agent—run on the same `AgentDefinition` schema, `SKILL_REGISTRY`, and `AgentRuntime`.
-- **Academic Research Agent**: Queries OpenAlex, Semantic Scholar, Crossref, and arXiv, deduplicates results, balances foundational & recent works, and generates citation-verified reports.
-- **Integrated Document Viewer & PDF Export**: Inspect reports, filter sections, open verified DOIs/links, and download PDFs.
-- **Session-Only API Keys**: User-supplied OpenAI, Anthropic, and Gemini keys live strictly in browser memory and are never persisted.
+## Environment Variables
 
-## Local Development
+Copy `.env.example` to `.env.local` and configure:
+- `NEXT_PUBLIC_FIREBASE_*`
+- `FIREBASE_ADMIN_*` (or `FIREBASE_SERVICE_ACCOUNT_JSON`)
+- `SECRETS_ENCRYPTION_KEY` (32-byte base64)
+- `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`
+- `CRON_SECRET`, `INTERNAL_SIGNING_SECRET`
+- `FEATURE_BOT_BUILDER=false`
 
-1. Install dependencies:
-   ```bash
-   pnpm install
-   ```
-2. Copy `.env.example` to `.env.local` and configure your Firebase Web SDK keys.
-3. Run the development server:
-   ```bash
-   pnpm dev
-   ```
-4. Run verification checks:
-   ```bash
-   pnpm typecheck
-   pnpm lint
-   pnpm test
-   pnpm build
-   ```
+## Local Development & Verification
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Run the full verification suite:
+
+```bash
+pnpm lint
+pnpm typecheck
+firebase emulators:exec --project paperpilot-emulator --only auth,firestore "pnpm test"
+pnpm build
+```
