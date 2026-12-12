@@ -2,30 +2,30 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Sparkles, Sun, Moon, Menu, X } from 'lucide-react';
+import { Compass, Menu, Moon, Sun, X } from 'lucide-react';
+import { siteConfig } from '@/config/site';
 import { Button } from '@/components/ui/button';
 import { useTheme } from '@/components/providers/theme-provider';
 
 const NAV_LINKS = [
-  { href: '/#features', label: 'Features' },
-  { href: '/#agents', label: 'Agents' },
   { href: '/#how-it-works', label: 'How It Works' },
-  { href: '/api-docs', label: 'API Docs' },
-  { href: '/#about', label: 'About' },
+  { href: '/#features', label: 'Features' },
+  { href: '/api-docs', label: 'Docs' },
+  { href: '/privacy', label: 'Privacy' },
 ];
 
 export function PublicNavbar() {
-  const { theme, toggleTheme } = useTheme();
+  const { resolvedTheme, cycleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)]/85 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm shadow-indigo-500/25">
-            <Sparkles className="h-4 w-4" />
+        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-[-0.02em]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--primary)] text-[var(--on-primary)]">
+            <Compass className="h-4 w-4" strokeWidth={1.75} />
           </span>
-          <span className="text-base text-[var(--text-primary)]">PaperPulse</span>
+          <span className="text-base text-[var(--text)]">{siteConfig.name}</span>
         </Link>
 
         <nav className="hidden items-center gap-6 md:flex" aria-label="Primary navigation">
@@ -33,7 +33,7 @@ export function PublicNavbar() {
             <Link
               key={item.href}
               href={item.href}
-              className="text-sm text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              className="text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
             >
               {item.label}
             </Link>
@@ -44,19 +44,23 @@ export function PublicNavbar() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+            onClick={cycleTheme}
+            aria-label={`Switch theme (current ${resolvedTheme})`}
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-4 w-4" strokeWidth={1.5} />
+            ) : (
+              <Moon className="h-4 w-4" strokeWidth={1.5} />
+            )}
           </Button>
           <Link href="/login">
             <Button variant="ghost" size="sm">
-              Login
+              Sign in
             </Button>
           </Link>
           <Link href="/login">
             <Button variant="primary" size="sm">
-              Get Started
+              Sign in with Google
             </Button>
           </Link>
         </div>
@@ -65,10 +69,14 @@ export function PublicNavbar() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={toggleTheme}
+            onClick={cycleTheme}
             aria-label="Toggle theme"
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {resolvedTheme === 'dark' ? (
+              <Sun className="h-4 w-4" strokeWidth={1.5} />
+            ) : (
+              <Moon className="h-4 w-4" strokeWidth={1.5} />
+            )}
           </Button>
           <Button
             variant="ghost"
@@ -77,33 +85,32 @@ export function PublicNavbar() {
             aria-label="Toggle menu"
             aria-expanded={mobileOpen}
           >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {mobileOpen ? (
+              <X className="h-5 w-5" strokeWidth={1.5} />
+            ) : (
+              <Menu className="h-5 w-5" strokeWidth={1.5} />
+            )}
           </Button>
         </div>
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-4 md:hidden">
-          <div className="flex flex-col gap-3">
+        <div className="border-t border-[var(--border)] bg-[var(--surface-1)] px-4 py-4 md:hidden">
+          <div className="flex flex-col gap-2">
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg px-2 py-1.5 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="rounded-[8px] px-2.5 py-2 text-sm text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
               >
                 {item.label}
               </Link>
             ))}
-            <div className="mt-2 flex gap-2 border-t border-[var(--border-subtle)] pt-3">
-              <Link href="/login" className="flex-1" onClick={() => setMobileOpen(false)}>
-                <Button variant="secondary" className="w-full">
-                  Login
-                </Button>
-              </Link>
+            <div className="mt-2 flex gap-2 border-t border-[var(--border)] pt-3">
               <Link href="/login" className="flex-1" onClick={() => setMobileOpen(false)}>
                 <Button variant="primary" className="w-full">
-                  Get Started
+                  Sign in with Google
                 </Button>
               </Link>
             </div>
