@@ -1,18 +1,42 @@
 import { initializeApp, getApps, cert, type App } from 'firebase-admin/app';
-import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { getStorage } from 'firebase-admin/storage';
-import { getServerEnv } from '@/lib/env';
 
-let adminApp: App | null = null;
+const globalForFirebase = globalThis as typeof globalThis & {
+  __paperpilotAdminApp?: App;
+  __paperpilotFirestoreConfigured?: boolean;
+};
+
+let adminApp: App | null = globalForFirebase.__paperpilotAdminApp ?? null;
+
+export class UnauthorizedError extends Error {
+  status = 401;
+}
+
+export class ForbiddenError extends Error {
+  status = 403;
+}
+
+export class NotFoundError extends Error {
+  status = 404;
+}
+
+export class ServiceUnavailableError extends Error {
+  status = 503;
+}
+
+export function isEmulatorActive(): boolean {
+  return Boolean(
+    process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST
+  );
+}
 
 export function hasFirebaseAdminCredentials(): boolean {
-  const env = getServerEnv();
   return Boolean(
-    env.FIREBASE_SERVICE_ACCOUNT_JSON ||
-      (env.FIREBASE_ADMIN_PROJECT_ID &&
-        env.FIREBASE_ADMIN_CLIENT_EMAIL &&
-        env.FIREBASE_ADMIN_PRIVATE_KEY)
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+      (process.env.FIREBASE_ADMIN_PROJECT_ID &&
+        process.env.FIREBASE_ADMIN_CLIENT_EMAIL &&
+        process.env.FIREBASE_ADMIN_PRIVATE_KEY)
   );
 }
 
@@ -23,34 +47,41 @@ export function getFirebaseAdminApp(): App {
     return adminApp;
   }
 
-  const env = getServerEnv();
-  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    const parsed = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const parsed = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
     adminApp = initializeApp({
       credential: cert(parsed),
-      storageBucket: env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+      projectId: parsed.project_id || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
     });
     return adminApp;
   }
 
   if (
-    env.FIREBASE_ADMIN_PROJECT_ID &&
-    env.FIREBASE_ADMIN_CLIENT_EMAIL &&
-    env.FIREBASE_ADMIN_PRIVATE_KEY
+    process.env.FIREBASE_ADMIN_PROJECT_ID &&
+    process.env.FIREBASE_ADMIN_CLIENT_EMAIL &&
+    process.env.FIREBASE_ADMIN_PRIVATE_KEY
   ) {
     adminApp = initializeApp({
       credential: cert({
-        projectId: env.FIREBASE_ADMIN_PROJECT_ID,
-        clientEmail: env.FIREBASE_ADMIN_CLIENT_EMAIL,
-        privateKey: env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n'),
+        projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
+        clientEmail: process.env.FIREBASE_ADMIN_CLIENT_EMAIL,
+        privateKey: process.env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n'),
       }),
-      storageBucket: env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+      projectId: process.env.FIREBASE_ADMIN_PROJECT_ID,
     });
     return adminApp;
   }
 
-  throw new Error(
-    'Firebase Admin credentials are not configured on the server. Set FIREBASE_ADMIN_* or FIREBASE_SERVICE_ACCOUNT_JSON.'
+  if (isEmulatorActive()) {
+    process.env.METADATA_SERVER_DETECTION = 'none';
+    adminApp = initializeApp({
+      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'paperpilot-emulator',
+    });
+    return adminApp;
+  }
+
+  throw new ServiceUnavailableError(
+    'Firebase Admin credentials are not configured on the server.'
   );
 }
 
@@ -59,59 +90,16 @@ export function getAdminAuth() {
 }
 
 export function getAdminDb() {
-  return getFirestore(getFirebaseAdminApp());
-}
-
-export function getAdminStorage() {
-  return getStorage(getFirebaseAdminApp());
-}
-
-export interface AuthenticatedCaller {
-  uid: string;
-  email: string | undefined;
-  decoded: DecodedIdToken;
-}
-
-/**
- * Verifies the Bearer Firebase ID token from Authorization header.
- * Never trusts client-supplied UIDs.
- */
-export async function requireAuthenticatedCaller(
-  request: Request
-): Promise<AuthenticatedCaller> {
-  const authHeader = request.headers.get('authorization') || '';
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (!match?.[1]) {
-    throw new UnauthorizedError('Missing Bearer authentication token.');
+  const db = getFirestore(getFirebaseAdminApp());
+  if (!globalForFirebase.__paperpilotFirestoreConfigured) {
+    try {
+      db.settings({
+        ignoreUndefinedProperties: true,
+      });
+    } catch {
+      // Ignore if Firestore was already initialized in another Next.js dev route chunk
+    }
+    globalForFirebase.__paperpilotFirestoreConfigured = true;
   }
-
-  const token = match[1].trim();
-  if (!hasFirebaseAdminCredentials()) {
-    throw new ServiceUnavailableError(
-      'Server-side Firebase Admin credentials are not configured.'
-    );
-  }
-
-  try {
-    const decoded = await getAdminAuth().verifyIdToken(token, true);
-    return {
-      uid: decoded.uid,
-      email: decoded.email,
-      decoded,
-    };
-  } catch {
-    throw new UnauthorizedError('Invalid or expired authentication token.');
-  }
-}
-
-export class UnauthorizedError extends Error {
-  status = 401;
-}
-
-export class ForbiddenError extends Error {
-  status = 403;
-}
-
-export class ServiceUnavailableError extends Error {
-  status = 503;
+  return db;
 }
