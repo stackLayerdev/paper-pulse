@@ -1,24 +1,15 @@
+import { NextRequest } from 'next/server';
+import { requireUser } from '@/lib/auth/require-user';
 import { apiSuccess, handleApiError } from '@/lib/api/http';
-import { listSystemAgents } from '@/lib/agents/registry';
-import { getActiveReleaseVersion } from '@/lib/feature-flags';
+import { ensureBuiltinAgentsSeeded } from '@/lib/agents/seed';
 
-export async function GET() {
+export const runtime = 'nodejs';
+
+export async function GET(request: NextRequest) {
   try {
-    const agents = listSystemAgents().map((a) => ({
-      id: a.id,
-      hashtag: a.hashtag,
-      name: a.name,
-      description: a.description,
-      icon: a.icon,
-      type: a.type,
-      skills: a.skills,
-      status: a.status,
-      version: a.version,
-    }));
-    return apiSuccess({
-      releaseVersion: getActiveReleaseVersion(),
-      agents,
-    });
+    const user = await requireUser(request);
+    const agents = await ensureBuiltinAgentsSeeded(user.uid);
+    return apiSuccess({ agents });
   } catch (err) {
     return handleApiError(err);
   }
