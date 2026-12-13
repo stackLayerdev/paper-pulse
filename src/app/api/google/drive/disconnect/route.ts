@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 async function handleDisconnect(request: NextRequest) {
   try {
     const user = await requireUser(request);
-    const updated = await clearDriveConnection(user.uid, { revokeRemote: true });
+    const updated = await clearDriveConnection(user.uid);
     return apiSuccess({ user: updated });
   } catch (err) {
     return handleApiError(err);

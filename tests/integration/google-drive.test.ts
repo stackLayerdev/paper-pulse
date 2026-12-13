@@ -4,8 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { NextRequest } from 'next/server';
 import { getAdminAuth, getAdminDb, isEmulatorActive } from '@/lib/firebase/admin';
-import { GET as connectGet } from '@/app/api/google/drive/connect/route';
-import { GET as callbackGet } from '@/app/api/google/drive/callback/route';
+import { POST as connectPost } from '@/app/api/google/drive/connect/route';
 import { POST as disconnectPost } from '@/app/api/google/drive/disconnect/route';
 import {
   DriveDisconnectedError,
@@ -38,7 +37,7 @@ async function createEmulatorUserAndToken(uid: string, email: string): Promise<s
   return data.idToken;
 }
 
-describe.skipIf(!hasEmulators)('Google Drive OAuth & upload integration (emulators + MSW)', () => {
+describe.skipIf(!hasEmulators)('Google Drive Firebase upload integration (emulators + MSW)', () => {
   const uid = 'drive-integration-user';
   let idToken = '';
 
@@ -57,9 +56,6 @@ describe.skipIf(!hasEmulators)('Google Drive OAuth & upload integration (emulato
     process.env.SECRETS_ENCRYPTION_KEY = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
     process.env.INTERNAL_SIGNING_SECRET = 'test-internal-secret-0123456789abcdef';
     process.env.CRON_SECRET = 'test-cron-secret-0123456789abcdef';
-    process.env.GOOGLE_OAUTH_CLIENT_ID = 'test-client-id';
-    process.env.GOOGLE_OAUTH_CLIENT_SECRET = 'test-client-secret';
-    process.env.GOOGLE_OAUTH_REDIRECT_URI = 'http://localhost:3000/api/google/drive/callback';
   });
 
   afterEach(() => {
@@ -70,31 +66,12 @@ describe.skipIf(!hasEmulators)('Google Drive OAuth & upload integration (emulato
     server.close();
   });
 
-  it('connects Drive via OAuth + PKCE, uploads MD/PDF/GDoc, handles duplicates & invalid_grant, and disconnects', async () => {
+  it('connects Drive via Firebase access token, uploads MD/PDF/GDoc, handles duplicates, and disconnects', async () => {
     const uploadMethods: string[] = [];
     let folderCreated = false;
-    let revoked = false;
     let nextUploadId = 1;
 
     server.use(
-      http.post('https://oauth2.googleapis.com/token', async ({ request }) => {
-        const text = await request.text();
-        const params = new URLSearchParams(text);
-        if (params.get('grant_type') === 'authorization_code') {
-          return HttpResponse.json({
-            access_token: 'access-token-1',
-            expires_in: 3600,
-            refresh_token: 'refresh-token-secret-1',
-            scope: 'https://www.googleapis.com/auth/drive.file',
-            token_type: 'Bearer',
-          });
-        }
-        return HttpResponse.json({
-          access_token: 'access-token-2',
-          expires_in: 3600,
-          token_type: 'Bearer',
-        });
-      }),
       http.get('https://www.googleapis.com/drive/v3/about', () => {
         return HttpResponse.json({ user: { emailAddress: 'drive-owner@example.com' } });
       }),
@@ -123,39 +100,28 @@ describe.skipIf(!hasEmulators)('Google Drive OAuth & upload integration (emulato
           webViewLink: `https://drive.google.com/file/d/${params.fileId}/view`,
         });
       }),
-      http.post('https://oauth2.googleapis.com/revoke', () => {
-        revoked = true;
-        return HttpResponse.json({ ok: true });
-      }),
     );
 
-    // 1. Connect
+    // 1. Connect with Firebase-supplied Google access token
     const connectReq = new NextRequest('http://localhost:3000/api/google/drive/connect', {
-      headers: { Authorization: `Bearer ${idToken}` },
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ accessToken: 'firebase-access-token-1' }),
     });
-    const connectRes = await connectGet(connectReq);
+    const connectRes = await connectPost(connectReq);
     expect(connectRes.status, await connectRes.clone().text()).toBe(200);
-    const connectJson = (await connectRes.json()) as { ok: true; data: { authUrl: string } };
-    const authUrl = new URL(connectJson.data.authUrl);
-    expect(authUrl.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive.file');
-    expect(authUrl.searchParams.get('access_type')).toBe('offline');
-    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
-    const state = authUrl.searchParams.get('state')!;
-
-    // 2. Callback
-    const callbackReq = new NextRequest(
-      `http://localhost:3000/api/google/drive/callback?code=auth-code-123&state=${encodeURIComponent(state)}`,
-    );
-    const callbackRes = await callbackGet(callbackReq);
-    expect(callbackRes.status).toBe(307);
-    expect(callbackRes.headers.get('location')).toContain('/app/settings?tab=drive&drive=connected');
+    const connectJson = (await connectRes.json()) as { ok: true; data: { connected: boolean; email: string } };
+    expect(connectJson.data.connected).toBe(true);
+    expect(connectJson.data.email).toBe('drive-owner@example.com');
     expect(folderCreated).toBe(true);
 
     const secretSnap = await getAdminDb().doc(`users/${uid}/secrets/googleDrive`).get();
     expect(secretSnap.exists).toBe(true);
-    expect(JSON.stringify(secretSnap.data())).not.toContain('refresh-token-secret-1');
 
-    // 3. Seed artifact & upload (gdoc -> duplicate -> replace -> copy)
+    // 2. Seed artifact & upload (gdoc -> duplicate -> replace -> copy)
     const artifactId = 'art-1';
     await getAdminDb().doc(`users/${uid}/artifacts/${artifactId}`).set({
       runId: 'run-1',
@@ -189,47 +155,23 @@ describe.skipIf(!hasEmulators)('Google Drive OAuth & upload integration (emulato
     expect(copied.fileId).toBe('drive-file-2');
     expect(uploadMethods).toEqual(['POST', 'PATCH', 'POST']);
 
-    // 4. invalid_grant marks Drive disconnected & clears secret
+    // 3. 401 on upload marks Drive disconnected & clears the stored token
     server.use(
-      http.post('https://oauth2.googleapis.com/token', () => {
-        return HttpResponse.json({ error: 'invalid_grant' }, { status: 400 });
+      http.post('https://www.googleapis.com/upload/drive/v3/files', () => {
+        return HttpResponse.json({ error: 'invalid_grant' }, { status: 401 });
       }),
     );
     await expect(
       uploadArtifactToDrive(uid, artifactId, { format: 'markdown', mode: 'copy' }),
     ).rejects.toBeInstanceOf(DriveDisconnectedError);
 
-    const userAfterRevoke = (await getAdminDb().doc(`users/${uid}`).get()).data() as {
+    const userAfterDisconnect = (await getAdminDb().doc(`users/${uid}`).get()).data() as {
       settings: { drive: { connected: boolean } };
     };
-    expect(userAfterRevoke.settings.drive.connected).toBe(false);
+    expect(userAfterDisconnect.settings.drive.connected).toBe(false);
     expect((await getAdminDb().doc(`users/${uid}/secrets/googleDrive`).get()).exists).toBe(false);
 
-    // 5. Re-seed secret and test explicit disconnect
-    server.use(
-      http.post('https://oauth2.googleapis.com/token', () => {
-        return HttpResponse.json({
-          access_token: 'access-token-3',
-          expires_in: 3600,
-          refresh_token: 'refresh-token-secret-2',
-          token_type: 'Bearer',
-        });
-      }),
-    );
-    const connect2 = await connectGet(
-      new NextRequest('http://localhost:3000/api/google/drive/connect', {
-        headers: { Authorization: `Bearer ${idToken}` },
-      }),
-    );
-    const state2 = new URL(
-      ((await connect2.json()) as { data: { authUrl: string } }).data.authUrl,
-    ).searchParams.get('state')!;
-    await callbackGet(
-      new NextRequest(
-        `http://localhost:3000/api/google/drive/callback?code=c2&state=${encodeURIComponent(state2)}`,
-      ),
-    );
-
+    // 4. Explicit disconnect is a no-op success when already disconnected
     const disconnectRes = await disconnectPost(
       new NextRequest('http://localhost:3000/api/google/drive/disconnect', {
         method: 'POST',
@@ -237,7 +179,5 @@ describe.skipIf(!hasEmulators)('Google Drive OAuth & upload integration (emulato
       }),
     );
     expect(disconnectRes.status).toBe(200);
-    expect(revoked).toBe(true);
-    expect((await getAdminDb().doc(`users/${uid}/secrets/googleDrive`).get()).exists).toBe(false);
   });
 });

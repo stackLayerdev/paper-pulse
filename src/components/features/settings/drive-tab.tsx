@@ -2,9 +2,15 @@
 
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { signInWithPopup } from 'firebase/auth';
 import { AlertCircle, CheckCircle2, ExternalLink, HardDrive, Loader2, Unplug } from 'lucide-react';
 import { apiFetch } from '@/lib/api/client';
 import type { DriveExportFormat, UserDoc, UserSettings } from '@/types/domain';
+import {
+  getFirebaseAuth,
+  createGoogleAuthProvider,
+  getGoogleDriveAccessToken,
+} from '@/lib/firebase/client';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useToast } from '@/components/ui/toast';
 import { Badge } from '@/components/ui/badge';
@@ -76,19 +82,35 @@ export function DriveSettingsTab({
     setConnecting(true);
     setCallbackError(null);
     try {
-      const { authUrl } = await apiFetch<{ authUrl: string }>(
-        `/api/google/drive/connect?returnTo=${returnTo}`,
-        getIdToken
+      const auth = getFirebaseAuth();
+      const provider = createGoogleAuthProvider();
+      const cred = await signInWithPopup(auth, provider);
+      const accessToken = getGoogleDriveAccessToken(cred);
+      if (!accessToken) {
+        throw new Error('No Google Drive access token was returned. Please try again.');
+      }
+      await apiFetch<{ connected: boolean; email: string; folderId: string; folderName: string }>(
+        '/api/google/drive/connect',
+        getIdToken,
+        { method: 'POST', body: JSON.stringify({ accessToken }) }
       );
-      window.location.assign(authUrl);
+      const confirmed = await apiFetch<UserDoc>('/api/settings', getIdToken);
+      onSettingsConfirmed(confirmed);
+      await refreshUserDoc();
+      toast({
+        title: 'Google Drive connected',
+        description: 'Reports will save into your "PaperPilot Reports" folder.',
+        variant: 'success',
+      });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to start Google Drive OAuth flow.';
+      const message = err instanceof Error ? err.message : 'Unable to connect Google Drive.';
       setCallbackError(message);
       toast({
         title: 'Could not connect Google Drive',
         description: message,
         variant: 'error',
       });
+    } finally {
       setConnecting(false);
     }
   };
@@ -149,8 +171,9 @@ export function DriveSettingsTab({
             <div>
               <CardTitle>Google Drive Export</CardTitle>
               <CardDescription>
-                Uses server-side OAuth 2.0 with offline refresh tokens and minimal{' '}
-                <code className="font-mono">drive.file</code> scope so scheduled runs can export reports.
+                Connects through your Firebase Google Sign-In (drive.file scope) so you can save
+                reports to Drive when you click Save. Firebase tokens cannot be refreshed
+                server-side, so scheduled/background digest runs never export to Drive.
               </CardDescription>
             </div>
           </div>

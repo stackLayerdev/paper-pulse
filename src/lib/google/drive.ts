@@ -3,11 +3,6 @@ import { jsPDF } from 'jspdf';
 import { decryptSecret, encryptSecret, type EncryptedPayload } from '@/lib/crypto/secrets';
 import { getAdminDb, NotFoundError } from '@/lib/firebase/admin';
 import { updateUserDocFields } from '@/lib/firebase/user-settings';
-import {
-  DriveRevokedError,
-  refreshAccessToken,
-  revokeGoogleToken,
-} from '@/lib/google/oauth';
 import { DEFAULT_USER_SETTINGS, type ArtifactRecord, type DriveExportFormat, type UserDoc } from '@/types/domain';
 
 export const PAPERPILOT_DRIVE_FOLDER_NAME = 'PaperPilot Reports';
@@ -123,15 +118,34 @@ export async function getDriveRefreshToken(uid: string): Promise<string | null> 
   );
 }
 
-export async function clearDriveConnection(
-  uid: string,
-  options: { revokeRemote?: boolean } = {},
-): Promise<UserDoc> {
+export async function saveDriveAccessToken(uid: string, accessToken: string): Promise<void> {
   const db = getAdminDb();
-  const refreshToken = await getDriveRefreshToken(uid).catch(() => null);
-  if (options.revokeRemote && refreshToken) {
-    await revokeGoogleToken(refreshToken).catch(() => false);
+  const encrypted = encryptSecret(accessToken, { aad: driveAad(uid) });
+  await db.doc(`users/${uid}/secrets/googleDrive`).set({
+    ...encrypted,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function getDriveAccessToken(uid: string): Promise<string | null> {
+  const db = getAdminDb();
+  const snap = await db.doc(`users/${uid}/secrets/googleDrive`).get();
+  if (!snap.exists) {
+    return null;
   }
+  const data = snap.data() as EncryptedPayload;
+  return decryptSecret(
+    { ciphertext: data.ciphertext, iv: data.iv, tag: data.tag },
+    { aad: driveAad(uid) },
+  );
+}
+
+export async function clearDriveConnection(uid: string): Promise<UserDoc> {
+  const db = getAdminDb();
+  // Firebase Drive access tokens are short-lived and cannot be refreshed server-side,
+  // so there is no refresh token to revoke. Clear the stored token and mark
+  // the connection as disconnected locally.
+  await getDriveAccessToken(uid).catch(() => null);
   await db
     .doc(`users/${uid}/secrets/googleDrive`)
     .delete()
@@ -150,21 +164,11 @@ export async function clearDriveConnection(
 }
 
 export async function getValidDriveAccessToken(uid: string): Promise<string> {
-  const refreshToken = await getDriveRefreshToken(uid);
-  if (!refreshToken) {
+  const accessToken = await getDriveAccessToken(uid);
+  if (!accessToken) {
     throw new DriveDisconnectedError();
   }
-
-  try {
-    const tokenRes = await refreshAccessToken(refreshToken);
-    return tokenRes.access_token;
-  } catch (err) {
-    if (err instanceof DriveRevokedError) {
-      await clearDriveConnection(uid, { revokeRemote: false });
-      throw new DriveDisconnectedError(err.message);
-    }
-    throw err;
-  }
+  return accessToken;
 }
 
 export async function getDriveAccountEmail(accessToken: string): Promise<string | null> {
@@ -422,10 +426,10 @@ export async function uploadArtifactToDrive(
     body: new Uint8Array(multipart.body),
   });
 
-  if (uploadRes.status === 401) {
-    await clearDriveConnection(uid, { revokeRemote: false });
-    throw new DriveDisconnectedError('Google Drive authorization expired. Please reconnect.');
-  }
+    if (uploadRes.status === 401) {
+      await clearDriveConnection(uid);
+      throw new DriveDisconnectedError('Google Drive authorization expired. Please reconnect.');
+    }
 
   if (!uploadRes.ok) {
     const errBody = await uploadRes.text().catch(() => '');
