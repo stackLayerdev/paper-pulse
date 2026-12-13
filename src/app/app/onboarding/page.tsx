@@ -45,6 +45,17 @@ export default function AppOnboardingPage() {
     queryFn: () => apiFetch<UserDoc>('/api/settings', getIdToken),
   });
 
+  React.useEffect(() => {
+    if (settingsQuery.error) {
+      toast({
+        title: 'Could not load settings',
+        description:
+          settingsQuery.error instanceof Error ? settingsQuery.error.message : 'Server unavailable.',
+        variant: 'error',
+      });
+    }
+  }, [settingsQuery.error, toast]);
+
   const handleSettingsConfirmed = (doc: UserDoc) => {
     queryClient.setQueryData(['user-settings', user?.uid], doc);
   };
@@ -105,9 +116,18 @@ export default function AppOnboardingPage() {
         </Button>
       </div>
 
-      {settingsQuery.isLoading || !settingsQuery.data ? (
+      {settingsQuery.isError ? (
+        <div className="flex flex-col items-center justify-center gap-3 py-20 text-center">
+          <p className="text-[var(--text-muted)]">
+            {settingsQuery.error instanceof Error ? settingsQuery.error.message : 'Could not load settings.'}
+          </p>
+          <Button variant="ghost" onClick={() => settingsQuery.refetch()}>
+            Try again
+          </Button>
+        </div>
+      ) : settingsQuery.isLoading ? (
         <Skeleton className="h-80 w-full" />
-      ) : (
+      ) : settingsQuery.data ? (
         <div className="space-y-6">
           {step === 0 && (
             <div className="space-y-4">
@@ -192,6 +212,8 @@ export default function AppOnboardingPage() {
             )}
           </div>
         </div>
+      ) : (
+        <Skeleton className="h-80 w-full" />
       )}
     </div>
   );
