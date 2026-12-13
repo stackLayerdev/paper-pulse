@@ -25,6 +25,19 @@ export class ServiceUnavailableError extends Error {
   status = 503;
 }
 
+/**
+ * In local development, point the Firebase Admin SDK at the local emulator
+ * when no real Admin credentials are configured. Ports match firebase.json.
+ * This lets authenticated API routes (e.g. /api/settings) work without
+ * provisioning a service account during development.
+ */
+export function ensureLocalEmulator(): void {
+  if (process.env.NODE_ENV !== 'development') return;
+  if (process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) return;
+  process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
+  process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099';
+}
+
 export function isEmulatorActive(): boolean {
   return Boolean(
     process.env.FIRESTORE_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST
@@ -71,6 +84,8 @@ export function getFirebaseAdminApp(): App {
     });
     return adminApp;
   }
+
+  ensureLocalEmulator();
 
   if (isEmulatorActive()) {
     process.env.METADATA_SERVER_DETECTION = 'none';

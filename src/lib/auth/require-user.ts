@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import {
+  ensureLocalEmulator,
   getAdminAuth,
   hasFirebaseAdminCredentials,
   isEmulatorActive,
@@ -27,6 +28,8 @@ export async function requireUser(request: Request): Promise<AuthenticatedUser> 
     throw new UnauthorizedError('Missing Bearer authentication token.');
   }
 
+  ensureLocalEmulator();
+
   if (!hasFirebaseAdminCredentials() && !isEmulatorActive()) {
     throw new ServiceUnavailableError(
       'Server-side Firebase Admin credentials are not configured.'
@@ -34,6 +37,7 @@ export async function requireUser(request: Request): Promise<AuthenticatedUser> 
   }
 
   const token = match[1].trim();
+
   try {
     const decoded = await getAdminAuth().verifyIdToken(token, !isEmulatorActive());
     return {
