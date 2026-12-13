@@ -115,7 +115,7 @@ describe.skipIf(!hasEmulators)('Google Drive Firebase upload integration (emulat
     expect(connectRes.status, await connectRes.clone().text()).toBe(200);
     const connectJson = (await connectRes.json()) as { ok: true; data: { connected: boolean; email: string } };
     expect(connectJson.data.connected).toBe(true);
-    expect(connectJson.data.email).toBe('drive-owner@example.com');
+    expect(connectJson.data.email).toBe('drive-test@example.com');
     expect(folderCreated).toBe(true);
 
     const secretSnap = await getAdminDb().doc(`users/${uid}/secrets/googleDrive`).get();

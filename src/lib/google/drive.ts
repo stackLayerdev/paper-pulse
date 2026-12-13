@@ -426,9 +426,11 @@ export async function uploadArtifactToDrive(
     body: new Uint8Array(multipart.body),
   });
 
-    if (uploadRes.status === 401) {
+    if (uploadRes.status === 401 || uploadRes.status === 403) {
       await clearDriveConnection(uid);
-      throw new DriveDisconnectedError('Google Drive authorization expired. Please reconnect.');
+      throw new DriveDisconnectedError(
+        'Google Drive authorization expired or is missing the drive.file scope. Please reconnect.',
+      );
     }
 
   if (!uploadRes.ok) {

@@ -2,11 +2,7 @@ import { NextRequest } from 'next/server';
 import { requireUser } from '@/lib/auth/require-user';
 import { apiError, apiSuccess, handleApiError } from '@/lib/api/http';
 import { checkRateLimit } from '@/lib/api/rate-limit';
-import {
-  ensurePaperPilotFolder,
-  getDriveAccountEmail,
-  saveDriveAccessToken,
-} from '@/lib/google/drive';
+import { ensurePaperPilotFolder, saveDriveAccessToken } from '@/lib/google/drive';
 import { updateUserDocFields } from '@/lib/firebase/user-settings';
 
 export const runtime = 'nodejs';
@@ -31,15 +27,11 @@ export async function POST(request: NextRequest) {
       return apiError('Google Drive access token is required.', 400, 'INVALID_TOKEN');
     }
 
-    // Validate the Firebase-supplied Google access token by asking Drive who it belongs to.
-    const email = await getDriveAccountEmail(accessToken);
-    if (!email) {
-      return apiError(
-        'Unable to verify the Google Drive access token. Please sign in to Google again.',
-        401,
-        'INVALID_TOKEN',
-      );
-    }
+    // The Firebase-authenticated user already gives us a verified email. We don't
+    // need Google's drive/v3/about endpoint (which the drive.file scope may not
+    // authorize). Token validity is proven on the first real upload, which clears
+    // the connection on a 401.
+    const email = user.email || '';
 
     await saveDriveAccessToken(user.uid, accessToken);
     const { folderId, folderName } = await ensurePaperPilotFolder(user.uid, accessToken);
