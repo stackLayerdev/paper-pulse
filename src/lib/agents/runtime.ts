@@ -281,7 +281,7 @@ export async function executeDailyDigestRun(params: {
       ctx,
     )) as { artifactId: string };
 
-    if (settings.digest.autoSaveToDrive && settings.drive.connected) {
+    if (trigger !== 'schedule' && settings.digest.autoSaveToDrive && settings.drive.connected) {
       const driveTool = getTool('export_to_drive')!;
       await driveTool.execute({ artifactId }, ctx).catch(async (err) => {
         await emit({

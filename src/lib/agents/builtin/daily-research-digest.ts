@@ -16,7 +16,7 @@ export function buildDailyResearchDigestAgent(now = Date.now()): AgentProfile {
       '3. Rank papers deterministically by user topic weight (60%) and daily trend (40%) with diversity.',
       '4. Deeply read only the top N selected papers (arXiv HTML -> PDF -> abstract fallback), recording honest read depth.',
       '5. Summarize each selected paper and compose one single Markdown/HTML report with canonical original links.',
-      '6. Save the report as an artifact and optionally export to Google Drive if autoSaveToDrive is enabled.',
+      '6. Save the report as an artifact and optionally export to Google Drive if autoSaveToDrive is enabled (manual runs only; scheduled runs never export to Drive).',
     ].join('\n'),
     model: {
       useUserDefault: true,

@@ -4,6 +4,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   type Auth,
+  type UserCredential,
 } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
@@ -67,11 +68,25 @@ export function getFirebaseDb(): Firestore {
 }
 
 /**
- * Google Sign-In provider with minimal basic profile/email scopes only.
- * Google Drive uses a separate server-side OAuth 2.0 flow (drive.file scope).
+ * Google Sign-In provider that requests the basic profile/email scopes plus the
+ * Google Drive `drive.file` scope so interactive Drive uploads can use the
+ * Firebase-supplied access token instead of a separate Google Cloud Console
+ * OAuth client.
  */
 export function createGoogleAuthProvider(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
+  provider.addScope('https://www.googleapis.com/auth/drive.file');
   return provider;
+}
+
+/**
+ * Extracts the Google OAuth access token from a `signInWithPopup` /
+ * `signInWithRedirect` result obtained through `createGoogleAuthProvider`.
+ * Returns `null` when no Drive-scoped token is available (e.g. redirect
+ * handling where `credentialFromResult` returns null).
+ */
+export function getGoogleDriveAccessToken(result: UserCredential): string | null {
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  return credential?.accessToken ?? null;
 }
